@@ -20,7 +20,7 @@ La page s'affiche dans le navigateur et dans les applications qui intègrent l'i
 
 ## Installation
 
-1. Décompresse `mangarr_0.3.1.0.zip` dans un dossier `Mangarr_0.3.1.0`, à placer dans le dossier `plugins` de Jellyfin.
+1. Décompresse `mangarr_0.3.2.0.zip` dans un dossier `Mangarr_0.3.2.0`, à placer dans le dossier `plugins` de Jellyfin.
 2. Vérifie que le compte système de Jellyfin peut lire et écrire dans ce dossier, puis redémarre Jellyfin.
 3. Ouvre **Tableau de bord → Mangarr** et indique l'adresse et la clé API de Mangarr.
 4. Choisis le groupe des nouveaux comptes et les utilisateurs autorisés, puis enregistre.
