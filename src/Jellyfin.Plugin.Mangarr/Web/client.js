@@ -1,4 +1,4 @@
-/* Page Mangas du plugin Mangarr pour Jellyfin. */
+/* Page Mangas et recherche du plugin Mangarr pour Jellyfin. */
 (() => {
     'use strict';
 
@@ -103,17 +103,12 @@
         return card;
     }
 
-    async function search(query) {
-        const run = ++searchRun;
-        const output = page.querySelector('.mgr-results');
-        if (query.length < 2) {
-            output.replaceChildren(message('Écris au moins deux lettres.'));
-            return;
-        }
+    /** Affiche les résultats dans `output`, sauf si `isCurrent` indique qu'une autre recherche les a remplacés. */
+    async function showResults(query, output, listClass, isCurrent) {
         output.replaceChildren(message('Recherche en cours…'));
         try {
             const found = await api(`Search?q=${encodeURIComponent(query)}`);
-            if (run !== searchRun || !page) return;
+            if (!isCurrent()) return;
             const parts = [];
             if (found.failedProviders.length) {
                 parts.push(message(`Sans réponse : ${found.failedProviders.join(', ')}. Les résultats peuvent être incomplets.`));
@@ -121,14 +116,78 @@
             if (!found.providers.length) {
                 parts.push(message('Aucun fournisseur de métadonnées n\'est actif dans Mangarr.', true));
             } else if (found.results.length) {
-                parts.push(el('div', { class: 'mgr-grid' }, ...found.results.map(resultCard)));
+                parts.push(el('div', { class: listClass }, ...found.results.map(resultCard)));
             } else {
                 parts.push(message('Aucun manga trouvé. Essaie le titre anglais ou japonais.'));
             }
             output.replaceChildren(...parts);
         } catch (error) {
-            if (run === searchRun && page) output.replaceChildren(message(error.message, true));
+            if (isCurrent()) output.replaceChildren(message(error.message, true));
         }
+    }
+
+    function search(query) {
+        const run = ++searchRun;
+        const output = page.querySelector('.mgr-results');
+        if (query.length < 2) {
+            output.replaceChildren(message('Écris au moins deux lettres.'));
+            return;
+        }
+        showResults(query, output, 'mgr-grid', () => run === searchRun && page);
+    }
+
+    // --- Recherche de Jellyfin --------------------------------------------
+
+    /** Boutons de KefinTweaks qui affichent les mangas. Sans ces boutons, la section est toujours visible. */
+    const MANGA_FILTERS = ['smart-search-all', 'smart-search-books', 'smart-search-request'];
+    const native = { query: null, section: null, timer: 0 };
+
+    function resetNative() {
+        clearTimeout(native.timer);
+        native.section?.remove();
+        native.query = native.section = null;
+    }
+
+    function nativeSection(output) {
+        const scroll = direction => () => output.querySelector('.mgr-row')?.scrollBy({ left: direction * output.clientWidth * .8, behavior: 'smooth' });
+        return el('div', { class: 'verticalSection mgr-native' },
+            el('div', { class: 'mgr-native-title padded-left padded-right' },
+                el('h2', { class: 'sectionTitle' }, 'Mangas'),
+                el('button', { type: 'button', class: 'mgr-icon', 'aria-label': 'Mangas précédents', onclick: scroll(-1) }, icon('chevron_left')),
+                el('button', { type: 'button', class: 'mgr-icon', 'aria-label': 'Mangas suivants', onclick: scroll(1) }, icon('chevron_right'))),
+            output);
+    }
+
+    /**
+     * Place la section sous les résultats de Seerr, dans la section de Jellyfin Enhanced : il remet la sienne
+     * en dernier dans la page, et deux sections voisines se déplaceraient l'une l'autre en boucle.
+     */
+    function placeNative(searchPage, section) {
+        const parent = searchPage.querySelector('.jellyseerr-section') || searchPage;
+        if (parent.lastElementChild !== section) parent.append(section);
+    }
+
+    function syncNative() {
+        const searchPage = document.querySelector('#searchPage:not(.hide)');
+        const query = searchPage?.querySelector('#searchTextInput')?.value.trim() || '';
+        if (!access.allowed || query.length < 2 || document.documentElement.classList.contains('layout-tv')) {
+            resetNative();
+            return;
+        }
+        const filter = searchPage.querySelector('.smart-search-btn.active');
+        if (filter && !MANGA_FILTERS.includes(filter.id)) {
+            native.section?.remove();
+            return;
+        }
+        if (query !== native.query) {
+            resetNative();
+            const output = el('div', { class: 'mgr-native-results', 'aria-live': 'polite' }, message('Recherche en cours…'));
+            const section = nativeSection(output);
+            native.query = query;
+            native.section = section;
+            native.timer = setTimeout(() => showResults(query, output, 'mgr-row', () => native.section === section), 500);
+        }
+        placeNative(searchPage, native.section);
     }
 
     // --- Fiche et demande -------------------------------------------------
@@ -183,8 +242,9 @@
                         manga.url ? el('a', { href: manga.url, target: '_blank', rel: 'noopener noreferrer' }, 'Voir la fiche') : null),
                     actions)));
         dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
+        dialog.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
         dialog.addEventListener('close', () => { dialog.remove(); card.focus(); });
-        page.append(dialog);
+        (page || document.body).append(dialog);
         dialog.showModal();
     }
 
@@ -484,6 +544,7 @@
             }
         }
         if (access.allowed && !document.documentElement.classList.contains('layout-tv')) placeButtons();
+        syncNative();
     }
 
     keepSignIn();
@@ -491,6 +552,9 @@
     document.head.append(el('link', { rel: 'stylesheet', href: script.src.replace('client.js', 'client.css') }));
     window.addEventListener('popstate', syncWithHistory);
     window.addEventListener('hashchange', syncWithHistory);
+    document.addEventListener('input', event => { if (event.target.id === 'searchTextInput') syncNative(); });
+    // KefinTweaks met à jour ses boutons pendant le clic : on lit leur état juste après.
+    document.addEventListener('click', event => { if (event.target.closest?.('.smart-search-btn')) setTimeout(syncNative); });
 
     let scheduled = false;
     new MutationObserver(() => {

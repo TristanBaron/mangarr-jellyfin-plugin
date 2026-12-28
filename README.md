@@ -4,6 +4,7 @@ Plugin Jellyfin pour rechercher et demander des mangas à [Mangarr](https://gith
 
 - Recherche dans tous les fournisseurs de métadonnées actifs dans Mangarr, dans leur ordre de priorité. Rien n'est à recopier dans le plugin.
 - Chaque demande part du compte Mangarr de la personne. Le compte est créé à la première utilisation.
+- Résultats aussi dans la recherche de Jellyfin, sous ceux de Seerr si Jellyfin Enhanced les affiche. Avec les boutons de KefinTweaks, ils apparaissent dans **All**, **Books** et **Request**.
 - Suivi de ses demandes : en attente, acceptée, disponible, refusée.
 - L'administrateur choisit qui peut faire des demandes.
 - Clés pour lire sur son téléphone avec Paperback, Mihon ou une autre application compatible Komga.
@@ -19,7 +20,7 @@ La page s'affiche dans le navigateur et dans les applications qui intègrent l'i
 
 ## Installation
 
-1. Décompresse `mangarr_0.2.0.0.zip` dans un dossier `Mangarr_0.2.0.0`, à placer dans le dossier `plugins` de Jellyfin.
+1. Décompresse `mangarr_0.3.0.0.zip` dans un dossier `Mangarr_0.3.0.0`, à placer dans le dossier `plugins` de Jellyfin.
 2. Vérifie que le compte système de Jellyfin peut lire et écrire dans ce dossier, puis redémarre Jellyfin.
 3. Ouvre **Tableau de bord → Mangarr** et indique l'adresse et la clé API de Mangarr.
 4. Choisis le groupe des nouveaux comptes et les utilisateurs autorisés, puis enregistre.
