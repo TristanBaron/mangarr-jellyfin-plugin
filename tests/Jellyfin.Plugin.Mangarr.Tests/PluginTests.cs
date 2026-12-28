@@ -215,6 +215,23 @@ public sealed class PluginTests : IAsyncLifetime
     }
 
     [Fact]
+    public void UneFicheRelieLesAutresFournisseurs()
+    {
+        var results = SearchMerger.Merge(
+        [
+            new() { ModuleId = 1, Provider = "mangaupdates", Id = "mu", Title = "A" },
+            new() { ModuleId = 2, Provider = "anilist", Id = "al", Title = "B", ExistingSeriesId = 4 },
+            new() { ModuleId = 2, Provider = "anilist", Id = "al2", Title = "C" },
+            new() { ModuleId = 3, Provider = "mangadex", Id = "md", Title = "D", ExternalIds = new() { ["mangaupdates"] = "mu", ["anilist"] = "al" } },
+            new() { ModuleId = 3, Provider = "mangadex", Id = "md2", Title = "E", ExternalIds = new() { ["anilist"] = "al" } }
+        ]);
+
+        Assert.Equal(["A", "C", "E"], results.Select(r => r.Title));
+        Assert.Equal(3, results[0].Providers.Count);
+        Assert.True(results[0].InLibrary);
+    }
+
+    [Fact]
     public void LeScriptEstAjouteUneSeuleFois()
     {
         var once = Web.WebInjectionService.AddScript(new() { Contents = "<html><body>x</body></html>" });

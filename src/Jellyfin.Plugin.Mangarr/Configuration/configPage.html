@@ -31,6 +31,7 @@
                 <div id="mangarrUsers"></div>
 
                 <button is="emby-button" type="submit" class="raised button-submit block"><span>Enregistrer</span></button>
+                <p id="mangarrError" role="alert" style="color:#f28b82"></p>
             </form>
         </div>
     </div>
@@ -63,6 +64,8 @@
 
             function status(text) { find('mangarrStatus').textContent = text; }
 
+            function showError(text) { find('mangarrError').textContent = text; }
+
             function connection() {
                 return { url: find('mangarrUrl').value.trim(), apiKey: find('mangarrKey').value.trim() };
             }
@@ -92,9 +95,10 @@
 
             function resolve(user, operation, question) {
                 if (question && !window.confirm(question)) return;
+                showError('');
                 Dashboard.showLoadingMsg();
                 api('Users/' + user.id + '/' + operation, 'POST').then(load)
-                    .catch(function (error) { Dashboard.alert(error.message); })
+                    .catch(function (error) { showError(error.message); })
                     .finally(function () { Dashboard.hideLoadingMsg(); });
             }
 
@@ -113,14 +117,12 @@
                     row.style.margin = '0 0 1.2em';
                     var label = document.createElement('label');
                     label.className = 'emby-checkbox-label';
-                    var box = document.createElement('input', { is: 'emby-checkbox' });
-                    box.type = 'checkbox';
-                    box.setAttribute('is', 'emby-checkbox');
+                    // Balisage fixe : les composants de Jellyfin ne s'activent pas avec createElement.
+                    label.innerHTML = '<input is="emby-checkbox" type="checkbox" /><span></span>';
+                    var box = label.querySelector('input');
                     box.dataset.user = user.id;
                     box.checked = user.allowed;
-                    var name = document.createElement('span');
-                    name.textContent = user.name;
-                    label.append(box, name);
+                    label.querySelector('span').textContent = user.name;
                     var state = document.createElement('div');
                     state.className = 'fieldDescription';
                     state.textContent = ACCOUNTS[user.accountState].replace('{0}', user.accountName || '');
@@ -169,11 +171,12 @@
                 body.allowAllUsers = find('mangarrAll').checked;
                 body.allowedUserIds = Array.from(find('mangarrUsers').querySelectorAll('[data-user]'))
                     .filter(function (box) { return box.checked; }).map(function (box) { return box.dataset.user; });
+                showError('');
                 Dashboard.showLoadingMsg();
                 api('Settings', 'PUT', body).then(function () {
                     Dashboard.processPluginConfigurationUpdateResult();
                     return load();
-                }).catch(function (error) { Dashboard.alert(error.message); })
+                }).catch(function (error) { showError(error.message); })
                     .finally(function () { Dashboard.hideLoadingMsg(); });
             });
             page.addEventListener('pageshow', load);

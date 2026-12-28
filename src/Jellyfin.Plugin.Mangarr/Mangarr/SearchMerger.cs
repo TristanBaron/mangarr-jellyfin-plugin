@@ -24,6 +24,7 @@ public static class SearchMerger
     public static List<MangaResult> Merge(IEnumerable<LookupCandidate> candidates)
     {
         var groups = new List<Group>();
+        var order = new Dictionary<LookupCandidate, int>(ReferenceEqualityComparer.Instance);
         foreach (var candidate in candidates)
         {
             // Mangarr refuse les demandes de romans.
@@ -32,18 +33,47 @@ public static class SearchMerger
                 continue;
             }
 
+            order[candidate] = order.Count;
             var keys = Keys(candidate).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            // Deux fiches d'un même fournisseur restent séparées : il les considère lui-même comme distinctes.
-            var group = groups.Find(g => g.Keys.Overlaps(keys) && g.Items.TrueForAll(i => i.ModuleId != candidate.ModuleId));
-            if (group is not null)
+            if (groups.Exists(g => g.Items.Exists(i => i.ModuleId == candidate.ModuleId && i.Id == candidate.Id)))
             {
-                group.Items.Add(candidate);
-                group.Keys.UnionWith(keys);
+                continue;
             }
-            else if (!groups.Exists(g => g.Items.Exists(i => i.ModuleId == candidate.ModuleId && i.Id == candidate.Id)))
+
+            // Une fiche peut relier des groupes jusque-là séparés, par exemple MangaDex qui connaît
+            // à la fois l'identifiant AniList et celui de MangaUpdates.
+            Group? target = null;
+            var added = new Group([candidate], keys);
+            foreach (var group in groups.Where(g => g.Keys.Overlaps(keys)).ToList())
             {
-                groups.Add(new Group([candidate], keys));
+                // Deux fiches d'un même fournisseur restent séparées : il les considère lui-même comme distinctes.
+                if (group.Items.Exists(i => added.Items.Exists(a => a.ModuleId == i.ModuleId)))
+                {
+                    continue;
+                }
+
+                if (target is null)
+                {
+                    target = group;
+                }
+                else
+                {
+                    groups.Remove(group);
+                }
+
+                added = new Group([.. added.Items, .. group.Items], [.. added.Keys, .. group.Keys]);
+            }
+
+            if (target is null)
+            {
+                groups.Add(added);
+            }
+            else
+            {
+                target.Items.Clear();
+                target.Items.AddRange(added.Items.OrderBy(i => order[i]));
+                target.Keys.UnionWith(added.Keys);
             }
         }
 
