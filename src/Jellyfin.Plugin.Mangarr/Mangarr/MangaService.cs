@@ -6,17 +6,19 @@ namespace Jellyfin.Plugin.Mangarr.Mangarr;
 
 public sealed record SearchResult(IReadOnlyList<MangaResult> Results, IReadOnlyList<string> Providers, IReadOnlyList<string> FailedProviders);
 
-public sealed record RequestView(long Id, string Title, string? CoverUrl, int Year, string Status, string? Reason, DateTime CreatedAt, int Count, string? Url);
+public sealed record RequestView(long Id, string Title, string? CoverUrl, int Year, string Status, string? Reason, DateTime CreatedAt, int Count, string? Url, bool CanConfirm = false);
 
 /// <summary>Recherche et demandes, toujours avec le compte Mangarr de la personne.</summary>
 public sealed class MangaService
 {
     private readonly AccountService _accounts;
+    private readonly ConfirmationService _confirmation;
     private readonly ILogger<MangaService> _logger;
 
-    public MangaService(AccountService accounts, ILogger<MangaService> logger)
+    public MangaService(AccountService accounts, ConfirmationService confirmation, ILogger<MangaService> logger)
     {
         _accounts = accounts;
+        _confirmation = confirmation;
         _logger = logger;
     }
 
@@ -71,7 +73,10 @@ public sealed class MangaService
     public async Task<IReadOnlyList<RequestView>> RequestsAsync(JellyfinUser user, CancellationToken ct)
     {
         var requests = await _accounts.CallAsync<List<MangarrRequest>>(user, HttpMethod.Get, "api/v1/requests", null, ct).ConfigureAwait(false);
-        return requests.Where(r => r.Kind != "import").Select(ToView).ToList();
+        var canConfirm = requests.Exists(ConfirmationService.IsWaiting) && await _confirmation.CanConfirmAsync(user, ct).ConfigureAwait(false);
+        return requests.Where(r => r.Kind != "import")
+            .Select(r => ToView(r) with { CanConfirm = canConfirm && ConfirmationService.IsWaiting(r) })
+            .ToList();
     }
 
     public async Task<RequestView> RequestAsync(JellyfinUser user, long moduleId, string id, string? note, CancellationToken ct)

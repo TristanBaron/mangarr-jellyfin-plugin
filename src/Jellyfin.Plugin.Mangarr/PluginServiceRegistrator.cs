@@ -22,6 +22,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<MangaService>();
         serviceCollection.AddSingleton<ReadingService>();
         serviceCollection.AddSingleton<DiscoverService>();
+        serviceCollection.AddSingleton<ConfirmationService>();
         serviceCollection.AddSingleton(services => new SignInService(
             services.GetRequiredService<Func<PluginConfiguration>>(),
             services.GetRequiredService<AccountStore>(),

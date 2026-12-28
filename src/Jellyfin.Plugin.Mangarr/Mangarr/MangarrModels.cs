@@ -80,7 +80,34 @@ public sealed record DiscoverLibraryItem(
 
 public sealed record DiscoverResponse(List<DiscoverSourceItem>? Popular, List<DiscoverLibraryItem>? Recommendations, List<DiscoverLibraryItem>? Updates);
 
-public sealed record RequestMetadata(string? CoverUrl, int Year, string? Description, string? Format, string? Url);
+public sealed record RequestMetadata(
+    string? CoverUrl,
+    int Year,
+    string? Description,
+    string? Format,
+    string? Url,
+    long ModuleId = 0,
+    string? Provider = null,
+    string? Id = null,
+    List<string>? AltTitles = null);
+
+public sealed record MangarrPermissions(List<string>? Permissions);
+
+public sealed record AuthStatus(MangarrPermissions? Account);
+
+public sealed record OfferedLanguages(List<string>? Defaults, List<string>? Languages);
+
+public sealed record SourceManga(string Url, string? EngineRef, string Title, string? ThumbnailUrl, int? ChapterCount);
+
+public sealed record ChapterSummary(int Count);
+
+public sealed record QuickCandidate(long ModuleId, string SourceId, string SourceName, string? Lang, SourceManga Manga, double Score, ChapterSummary? Chapters);
+
+public sealed record SourceResults(long ModuleId, string SourceId, string SourceName, string? Lang, List<SourceManga>? Results);
+
+public sealed record SearchedSource(string SourceName, string? Error);
+
+public sealed record QuickSearchResponse(QuickCandidate? Match, List<QuickCandidate>? Top, List<SourceResults>? Groups, List<SearchedSource>? Searched, List<string>? Remaining);
 
 public sealed record MangarrRequest
 {
@@ -93,6 +120,8 @@ public sealed record MangarrRequest
     public string? Kind { get; init; }
 
     public string? Language { get; init; }
+
+    public long WorkId { get; init; }
 
     public string Status { get; init; } = string.Empty;
 

@@ -30,6 +30,17 @@ public sealed class FakeMangarr : IAsyncDisposable
 
     public List<string> Lookups { get; } = [];
 
+    /// <summary>Droits de tous les comptes créés par le plugin.</summary>
+    public List<string> Permissions { get; } = ["requests.create"];
+
+    /// <summary>Explication de Mangarr quand il n'a pas su ajouter une demande tout seul.</summary>
+    public string RequestReason { get; set; } = "";
+
+    public string RequestLanguage { get; set; } = "";
+
+    /// <summary>Corps des recherches dans les sources et des ajouts de séries.</summary>
+    public List<JsonObject> SourceCalls { get; } = [];
+
     public string CoverType { get; set; } = "image/jpeg";
 
     public int Logins { get; private set; }
@@ -152,6 +163,35 @@ public sealed class FakeMangarr : IAsyncDisposable
                 return c.Response.WriteAsJsonAsync(new { joined = false, request = View(Requests.Count) });
             case "GET /api/v1/requests":
                 return c.Response.WriteAsJsonAsync(Requests.Select((r, i) => (r, i)).Where(x => x.r.User == user).Select(x => View(x.i + 1)));
+            case "GET /api/v1/auth/status":
+                return c.Response.WriteAsJsonAsync(new { authenticated = true, account = new { username = user, permissions = Permissions } });
+            case "GET /api/v1/languages":
+                return c.Response.WriteAsJsonAsync(new { defaults = new[] { "fr", "en" }, languages = new[] { "fr", "en" } });
+            case "POST /api/v1/sources/quick-search" or "POST /api/v1/series/editions" when !Permissions.Contains("requests.manage"):
+                return Error(c, 403, "forbidden");
+            case "POST /api/v1/sources/quick-search":
+                SourceCalls.Add(body!);
+                return c.Response.WriteAsync("""
+                    {"match":null,
+                     "top":[{"moduleId":3,"sourceId":"99","sourceName":"Source A","lang":"fr","score":0.814,"chapters":{"count":12},
+                             "manga":{"url":"/m/1?a=b&c","engineRef":"7","title":"Presque","thumbnailUrl":"x"}}],
+                     "groups":[{"moduleId":3,"sourceId":"99","sourceName":"Source A","lang":"fr",
+                                "results":[{"url":"/m/1?a=b&c","title":"Presque"},{"url":"/m/2","title":"Autre","chapterCount":4}]},
+                               {"moduleId":3,"sourceId":"5","sourceName":"Source B","lang":"all","results":[]}],
+                     "searched":[{"sourceName":"Source A"},{"sourceName":"Source B","error":"timeout http://interne"}],
+                     "remaining":["3:6"]}
+                    """);
+            case "POST /api/v1/series/editions":
+                SourceCalls.Add(body!);
+                return c.Response.WriteAsJsonAsync(new { workId = 1 });
+            case var _ when route.StartsWith("GET /api/v1/requests/", StringComparison.Ordinal):
+                var index = int.Parse(route.Split('/')[^1]);
+                return index > Requests.Count || Requests[index - 1].User != user && !Permissions.Contains("requests.manage")
+                    ? Error(c, 404, "request not found")
+                    : c.Response.WriteAsJsonAsync(View(index, Requests[index - 1].User == user));
+            case "GET /api/v1/sources/3/99/thumbnail":
+                c.Response.ContentType = CoverType;
+                return c.Response.WriteAsync(c.Request.Query["url"] + "|" + c.Request.Query["engineRef"]);
             case "GET /api/v1/reading/status":
                 return c.Response.WriteAsJsonAsync(new { enabled = true, listening = true, publicUrl = "http://nas:25601" });
             case "GET /api/v1/reading/keys":
@@ -172,7 +212,18 @@ public sealed class FakeMangarr : IAsyncDisposable
         }
     }
 
-    private static object View(int id) => new { id, title = "Titre", status = "pending", createdAt = DateTime.UtcNow, count = 1, mine = true };
+    private object View(int id, bool mine = true) => new
+    {
+        id,
+        title = "Titre",
+        status = "pending",
+        reason = RequestReason,
+        language = RequestLanguage,
+        createdAt = DateTime.UtcNow,
+        count = 1,
+        mine,
+        metadata = new { moduleId = 5, provider = "mangadex", id = "abc", altTitles = new[] { "Autre titre" } }
+    };
 
     private Task AdminRoute(HttpContext c, string route, JsonObject? body)
     {

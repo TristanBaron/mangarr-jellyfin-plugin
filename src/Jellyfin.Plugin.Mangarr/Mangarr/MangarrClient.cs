@@ -26,7 +26,7 @@ public sealed class MangarrClient : IDisposable
             ConnectTimeout = TimeSpan.FromSeconds(10),
             PooledConnectionLifetime = TimeSpan.FromMinutes(5)
         })
-        { Timeout = TimeSpan.FromSeconds(45) };
+        { Timeout = TimeSpan.FromSeconds(100) }; // une recherche dans toutes les sources peut dépasser 45 secondes
     }
 
     public static bool TryParseUrl(string? value, out Uri url)

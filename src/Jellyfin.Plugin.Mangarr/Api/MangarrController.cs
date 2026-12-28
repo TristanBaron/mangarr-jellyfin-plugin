@@ -25,6 +25,15 @@ public sealed class CreateRequestInput
     public string? Note { get; set; }
 }
 
+public sealed class ConfirmInput
+{
+    [JsonPropertyName("choices")]
+    [Required]
+    [MinLength(1)]
+    [MaxLength(10)]
+    public List<SeriesChoice> Choices { get; set; } = [];
+}
+
 public sealed class CreateKeyInput
 {
     [JsonPropertyName("name")]
@@ -41,15 +50,17 @@ public class MangarrController : ApiBase
     private readonly MangaService _mangas;
     private readonly ReadingService _reading;
     private readonly DiscoverService _discover;
+    private readonly ConfirmationService _confirmation;
     private readonly AccountStore _store;
     private readonly Func<PluginConfiguration> _configuration;
 
-    public MangarrController(MangaService mangas, ReadingService reading, DiscoverService discover, AccountStore store, Func<PluginConfiguration> configuration, IUserManager users)
+    public MangarrController(MangaService mangas, ReadingService reading, DiscoverService discover, ConfirmationService confirmation, AccountStore store, Func<PluginConfiguration> configuration, IUserManager users)
         : base(users)
     {
         _mangas = mangas;
         _reading = reading;
         _discover = discover;
+        _confirmation = confirmation;
         _store = store;
         _configuration = configuration;
     }
@@ -105,6 +116,27 @@ public class MangarrController : ApiBase
         await _mangas.WithdrawAsync(AllowedUser(), requestId, ct).ConfigureAwait(false);
         return NoContent();
     }
+
+    /// <summary>Séries proposées par les sources pour une demande que Mangarr n'a pas su associer.</summary>
+    [HttpGet("Requests/{requestId:long}/Candidates")]
+    public async Task<ActionResult> Candidates([FromRoute] long requestId, [FromQuery(Name = "q"), StringLength(200)] string? query, CancellationToken ct) =>
+        Json(await _confirmation.CandidatesAsync(AllowedUser(), requestId, query, ct).ConfigureAwait(false));
+
+    [HttpPost("Requests/{requestId:long}/Confirm")]
+    public async Task<ActionResult> Confirm([FromRoute] long requestId, [FromBody, Required] ConfirmInput input, CancellationToken ct)
+    {
+        await _confirmation.ConfirmAsync(AllowedUser(), requestId, input.Choices, ct).ConfigureAwait(false);
+        return NoContent();
+    }
+
+    [HttpGet("Sources/Thumbnail")]
+    public async Task<ActionResult> SourceThumbnail(
+        [FromQuery, Range(1, long.MaxValue)] long moduleId,
+        [FromQuery, Required, StringLength(200)] string sourceId,
+        [FromQuery, Required, StringLength(2000)] string url,
+        [FromQuery, StringLength(2000)] string? engineRef,
+        CancellationToken ct) =>
+        Image(await _confirmation.ThumbnailAsync(AllowedUser(), moduleId, sourceId, url, engineRef, ct).ConfigureAwait(false));
 
     /// <summary>Adresse à donner aux applications de lecture et clés de la personne.</summary>
     [HttpGet("Reading")]

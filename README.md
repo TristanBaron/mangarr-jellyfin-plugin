@@ -8,6 +8,7 @@ Plugin Jellyfin pour rechercher et demander des mangas à [Mangarr](https://gith
 - Entrée **Mangas** dans le menu de Jellyfin, dans le groupe de Jellyfin Enhanced s'il est installé, sinon juste avant les médiathèques.
 - Sur l'accueil, les rangées de la page Discover de Mangarr choisies par l'administrateur.
 - Suivi de ses demandes : en attente, acceptée, disponible, refusée.
+- Choix de la bonne série par la personne elle-même quand Mangarr n'en est pas sûr, si son groupe Mangarr le permet.
 - L'administrateur choisit qui peut faire des demandes.
 - Clés pour lire sur son téléphone avec Paperback, Mihon ou une autre application compatible Komga.
 - En option, connexion à Mangarr avec son compte Jellyfin.
@@ -45,6 +46,14 @@ Dans **Tableau de bord → Mangarr**, partie 4, choisis les rangées à afficher
 - Les couvertures passent par Jellyfin : Mangarr n'a pas besoin d'être joignable depuis l'extérieur.
 - Afficher l'accueil avec une rangée active compte comme une première utilisation et crée le compte Mangarr de la personne.
 
+## Confirmer une série
+
+Quand aucune source ne ressemble assez au titre demandé, Mangarr laisse la demande en attente. Les personnes qui en ont le droit voient alors **Choisir la série** dans **Mes demandes** : elles comparent les propositions des sources, cherchent un autre titre au besoin, puis confirment. Mangarr ajoute la série et lance le téléchargement.
+
+- Il faut le droit *Handle requests* ou *Add titles* dans le groupe Mangarr de la personne. Pour les autres, rien ne change.
+- Dans Jellyfin, chacun ne confirme que ses propres demandes. Mais dans Mangarr, *Handle requests* permet de gérer celles de tout le monde, et *Add titles* d'ajouter des séries sans demande.
+- Le bouton apparaît quand l'ajout automatique a échoué, ou trois minutes après la demande.
+
 ## Lire sur son téléphone
 
 L'onglet **Applications** de la page Mangas crée une clé par appareil et affiche l'adresse à recopier. Dans Mangarr, il faut d'abord ouvrir **Settings → Reading apps**, autoriser les applications Komga et renseigner l'adresse qu'elles doivent utiliser.
@@ -79,8 +88,8 @@ dotnet test
 Pour publier une version, change son numéro dans `Directory.Build.props`, enregistre le commit, puis pousse un tag annoté du même numéro. GitHub lance les tests, crée l'archive et met à jour le catalogue de Jellyfin. Le message du tag sert de notes de version.
 
 ```powershell
-git tag -a v0.4.0.0 -m "Add Mangas to the menu and home page"
-git push origin main v0.4.0.0
+git tag -a v0.5.0.0 -m "Let users pick the right series for their requests"
+git push origin main v0.5.0.0
 ```
 
 ## Versions
@@ -91,6 +100,7 @@ git push origin main v0.4.0.0
 | 0.2 | Connexion à Mangarr avec Jellyfin, clé de lecture pour Paperback |
 | 0.3 | Mangas dans la recherche de Jellyfin |
 | 0.4 | Entrée dans le menu, mangas sur la page d'accueil |
+| 0.5 | Choix de la bonne série quand Mangarr n'en est pas sûr |
 | 1.0 | Version stable |
 
 ## Licence

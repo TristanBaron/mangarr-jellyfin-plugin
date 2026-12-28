@@ -399,6 +399,142 @@
 
     // --- Mes demandes -----------------------------------------------------
 
+    // Texte de Mangarr quand aucune source ne ressemble assez au titre demandé.
+    const UNSURE = 'No confident source match';
+
+    function requestReason(request) {
+        if (request.canConfirm) {
+            return !request.reason || request.reason.startsWith(UNSURE)
+                ? 'Mangarr n\'est pas sûr de la série : choisis la bonne pour lancer le téléchargement.'
+                : `Mangarr n'a pas pu l'ajouter tout seul : ${request.reason}`;
+        }
+        return request.reason ? `Motif : ${request.reason}` : null;
+    }
+
+    const languageNames = new Intl.DisplayNames(['fr'], { type: 'language' });
+
+    function languageName(code) {
+        if (!code || code === 'all' || code === 'multi') return 'Plusieurs langues';
+        try {
+            return languageNames.of(code);
+        } catch {
+            return code;
+        }
+    }
+
+    function candidateCard(candidate, picked, onChange) {
+        const { choice } = candidate;
+        const rank = el('span', { class: 'mgr-badge mgr-available', hidden: true });
+        const picture = cover(candidate);
+        picture.append(rank);
+        const card = el('button', { type: 'button', class: 'mgr-card mgr-choice', 'aria-pressed': 'false' },
+            picture,
+            el('span', { class: 'mgr-title' }, choice.title),
+            el('span', { class: 'mgr-meta' }, `${choice.sourceName} · ${languageName(choice.lang)}`),
+            el('span', { class: 'mgr-meta' }, [
+                candidate.chapters === null ? null : `${candidate.chapters} chapitre${candidate.chapters > 1 ? 's' : ''}`,
+                candidate.score === null ? null : `titre proche à ${candidate.score}\u00a0%`
+            ].filter(Boolean).join(' · ')));
+        card.addEventListener('click', () => {
+            const index = picked.indexOf(candidate);
+            if (index >= 0) picked.splice(index, 1);
+            else if (picked.length < 10) picked.push(candidate);
+            onChange();
+        });
+        return {
+            card,
+            update() {
+                const index = picked.indexOf(candidate);
+                card.setAttribute('aria-pressed', String(index >= 0));
+                rank.hidden = index < 0;
+                rank.textContent = index === 0 ? 'Source principale' : `Source ${index + 1}`;
+            }
+        };
+    }
+
+    /** Fait choisir la bonne série parmi celles des sources, avec la possibilité de chercher un autre titre. */
+    function openConfirmation(request) {
+        const dialog = el('dialog', { class: 'mgr-dialog', 'aria-labelledby': 'mgr-confirm-title' });
+        const input = el('input', { type: 'search', class: 'mgr-input', value: request.title, 'aria-label': 'Titre à chercher', maxlength: 200, enterkeyhint: 'search', autocomplete: 'off' });
+        const form = el('form', { class: 'mgr-search', role: 'search' }, input, el('button', { type: 'submit', class: 'mgr-button' }, 'Rechercher'));
+        const output = el('div', { 'aria-live': 'polite' });
+        const problem = el('div', {});
+        const accept = el('button', { type: 'button', class: 'mgr-button mgr-primary', disabled: true }, 'Confirmer cette série');
+        let picked = [];
+        let run = 0;
+
+        async function find() {
+            const current = ++run;
+            picked = [];
+            accept.disabled = true;
+            problem.replaceChildren();
+            output.replaceChildren(message('Recherche dans les sources… Cela peut prendre une minute.'));
+            let found;
+            try {
+                found = await api(`Requests/${request.id}/Candidates?q=${encodeURIComponent(input.value.trim() || request.title)}`);
+            } catch (error) {
+                if (current === run) output.replaceChildren(message(error.message, true));
+                return;
+            }
+            if (current !== run) return;
+            const mine = picked;
+            const cards = found.items.map(candidate => candidateCard(candidate, mine, () => {
+                for (const item of cards) item.update();
+                accept.disabled = !mine.length;
+            }));
+            const notes = [];
+            if (found.failedSources.length) notes.push(`Sans réponse : ${found.failedSources.join(', ')}.`);
+            if (found.incomplete) notes.push('Toutes les sources n\'ont pas pu être interrogées. Relance la recherche pour continuer.');
+            output.replaceChildren(
+                cards.length ? el('div', { class: 'mgr-grid' }, ...cards.map(item => item.card)) : message('Aucune série trouvée. Essaie un autre titre, par exemple en anglais ou en japonais.'),
+                ...(notes.length ? [message(notes.join(' '))] : []));
+        }
+
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            input.blur();
+            find();
+        });
+        accept.addEventListener('click', async () => {
+            const choices = picked.map(candidate => candidate.choice);
+            const locked = [accept, ...dialog.querySelectorAll('.mgr-choice, .mgr-search button')];
+            for (const button of locked) button.disabled = true;
+            problem.replaceChildren(message('Ajout de la série…'));
+            try {
+                await api(`Requests/${request.id}/Confirm`, { method: 'POST', body: { choices } });
+                dialog.close();
+                if (page) loadRequests();
+            } catch (error) {
+                problem.replaceChildren(message(error.message, true));
+                for (const button of locked) button.disabled = false;
+            }
+        });
+        dialog.append(
+            el('button', { type: 'button', class: 'mgr-icon mgr-dialog-close', 'aria-label': 'Fermer', onclick: () => dialog.close() }, icon('close')),
+            el('div', { class: 'mgr-confirm-head' },
+                cover(request),
+                el('div', {},
+                    el('h2', { id: 'mgr-confirm-title' }, 'Quelle est la bonne série ?'),
+                    el('p', {}, el('strong', {}, request.title), request.year ? ` (${request.year})` : null, ' ',
+                        request.url ? el('a', { href: request.url, target: '_blank', rel: 'noopener noreferrer' }, 'Voir la fiche') : null),
+                    el('p', { class: 'mgr-meta' }, 'Compare la couverture et le titre. Tu peux choisir plusieurs sources : la première sert au téléchargement, les autres de secours ou pour une autre langue.'))),
+            form,
+            output,
+            el('div', { class: 'mgr-actions mgr-confirm-actions' }, accept, problem));
+        dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+        dialog.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
+        dialog.addEventListener('close', () => { run++; dialog.remove(); });
+        page.append(dialog);
+        dialog.showModal();
+        dialog.querySelector('.mgr-dialog-close').focus();
+        find();
+    }
+
+    function countWaiting(requests) {
+        const count = requests.filter(request => request.canConfirm).length;
+        page.querySelector('#mgr-tab-requests').textContent = count ? `Mes demandes (${count})` : 'Mes demandes';
+    }
+
     function requestRow(request) {
         const withdraw = el('button', { type: 'button', class: 'mgr-button' }, 'Annuler');
         withdraw.addEventListener('click', async () => {
@@ -422,8 +558,9 @@
             el('div', { class: 'mgr-request-text' },
                 el('strong', {}, request.title),
                 el('span', { class: 'mgr-meta' }, `Demandé le ${date}`),
-                request.reason ? el('span', { class: 'mgr-meta' }, `Motif : ${request.reason}`) : null,
-                el('span', { class: `mgr-badge mgr-${request.status}` }, STATUS[request.status] || request.status)),
+                requestReason(request) ? el('span', { class: 'mgr-meta' }, requestReason(request)) : null,
+                el('span', { class: `mgr-badge mgr-${request.status}` }, request.canConfirm ? 'À confirmer' : STATUS[request.status] || request.status)),
+            request.canConfirm ? el('button', { type: 'button', class: 'mgr-button mgr-primary', onclick: () => openConfirmation(request) }, 'Choisir la série') : null,
             request.status === 'pending' ? withdraw : null);
         return row;
     }
@@ -434,6 +571,7 @@
         try {
             const requests = await api('Requests');
             if (!page) return;
+            countWaiting(requests);
             output.replaceChildren(requests.length
                 ? el('ul', {}, ...requests.map(requestRow))
                 : message('Tu n\'as pas encore demandé de manga.'));
@@ -628,6 +766,8 @@
         document.body.append(page);
         document.documentElement.classList.add('mgr-open');
         showTab('search');
+        // Signale dès l'ouverture les demandes qui attendent un choix. Sans réponse, l'onglet reste tel quel.
+        api('Requests').then(requests => { if (page) countWaiting(requests); }).catch(() => {});
         page.querySelector('input').focus();
     }
 
