@@ -1,0 +1,35 @@
+# Publie une version quand un tag vX.Y.Z.W est poussé : archive du plugin et catalogue pour Jellyfin.
+name: Publication
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test
+      - name: Archive et catalogue
+        shell: pwsh
+        run: |
+          git fetch --force origin "refs/tags/${env:GITHUB_REF_NAME}:refs/tags/${env:GITHUB_REF_NAME}"
+          $notes = (git tag -l --format='%(contents)' $env:GITHUB_REF_NAME) -join "`n"
+          # Reprend les versions déjà publiées. Une panne ne doit pas les effacer du catalogue.
+          $releases = gh release list --limit 1 --json tagName | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($releases) {
+              gh release download --pattern manifest.json --output previous.json
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          ./package.ps1 -Tag $env:GITHUB_REF_NAME -Repository $env:GITHUB_REPOSITORY -Changelog $notes.Trim() -Previous previous.json
+          Set-Content notes.md $notes
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/manifest.json --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag

@@ -22,11 +22,18 @@ La page s'affiche dans le navigateur et dans les applications qui intègrent l'i
 
 ## Installation
 
-1. Décompresse `mangarr_0.4.0.0.zip` dans un dossier `Mangarr_0.4.0.0`, à placer dans le dossier `plugins` de Jellyfin.
-2. Vérifie que le compte système de Jellyfin peut lire et écrire dans ce dossier, puis redémarre Jellyfin.
+1. Dans le tableau de bord de Jellyfin, ouvre la gestion des dépôts de plugins et ajoute cette adresse :
+
+   ```
+   https://github.com/TristanBaron/mangarr-jellyfin-plugin/releases/latest/download/manifest.json
+   ```
+
+2. Installe **Mangarr** depuis le catalogue, puis redémarre Jellyfin.
 3. Ouvre **Tableau de bord → Mangarr** et indique l'adresse et la clé API de Mangarr.
 4. Choisis le groupe des nouveaux comptes et les utilisateurs autorisés, puis enregistre.
 5. Recharge Jellyfin : **Mangas** apparaît dans le menu. Avec la disposition moderne de Jellyfin, qui n'a pas de menu sur grand écran, c'est un bouton en forme de livre en haut de la page.
+
+Pour une installation à la main, décompresse l'archive d'une [version publiée](https://github.com/TristanBaron/mangarr-jellyfin-plugin/releases) dans un dossier `Mangarr_<version>` du dossier `plugins`. Le compte système de Jellyfin doit pouvoir y lire et écrire.
 
 Pour valider automatiquement les demandes de quelqu'un, place son compte dans un groupe Mangarr qui le permet.
 
@@ -68,6 +75,13 @@ dotnet test
 ```
 
 `package.ps1` crée l'archive dans `dist`.
+
+Pour publier une version, change son numéro dans `Directory.Build.props`, enregistre le commit, puis pousse un tag annoté du même numéro. GitHub lance les tests, crée l'archive et met à jour le catalogue de Jellyfin. Le message du tag sert de notes de version.
+
+```powershell
+git tag -a v0.4.0.0 -m "Mangas dans le menu et sur la page d'accueil"
+git push origin main v0.4.0.0
+```
 
 ## Versions
 
