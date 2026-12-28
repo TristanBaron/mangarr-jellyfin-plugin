@@ -15,6 +15,12 @@ public sealed class TransformationInput
 /// <summary>Ajoute le script du plugin à la page de Jellyfin, sans modifier ses fichiers.</summary>
 public sealed class WebInjectionService : IHostedService
 {
+    /// <summary>
+    /// File Transformation n'applique qu'un seul groupe de règles par fichier, choisi par ce texte exact.
+    /// Il doit donc rester identique à celui des autres plugins, sinon le nôtre est ignoré.
+    /// </summary>
+    public const string FilePattern = "index.html";
+
     private const string Marker = "id=\"mangarr-client\"";
     private readonly ILogger<WebInjectionService> _logger;
 
@@ -32,10 +38,16 @@ public sealed class WebInjectionService : IHostedService
             return html;
         }
 
+        // Le motif, lu comme une expression régulière, correspond aussi à des scripts (« …-index-html.….chunk.js »).
+        var end = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+        if (end < 0 || !html.TrimStart('\uFEFF', ' ', '\r', '\n', '\t').StartsWith('<'))
+        {
+            return html;
+        }
+
         var version = typeof(Plugin).Assembly.GetName().Version;
         var script = $"<script {Marker} defer src=\"../Mangarr/client.js?v={version}\"></script>";
-        var end = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
-        return end < 0 ? html + script : html.Insert(end, script);
+        return html.Insert(end, script);
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -73,7 +85,7 @@ public sealed class WebInjectionService : IHostedService
         var payload = JsonSerializer.Serialize(new
         {
             id = "0b8f3a52-7c1d-4e86-a7f4-95d2c60e1b38",
-            fileNamePattern = "index\\.html$",
+            fileNamePattern = FilePattern,
             callbackAssembly = typeof(WebInjectionService).Assembly.FullName,
             callbackClass = typeof(WebInjectionService).FullName,
             callbackMethod = nameof(AddScript)

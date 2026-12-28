@@ -239,6 +239,16 @@ public sealed class PluginTests : IAsyncLifetime
         Assert.Equal(once, Web.WebInjectionService.AddScript(new() { Contents = once }));
     }
 
+    [Fact]
+    public void LeMotifEstCeluiDesAutresPlugins() => Assert.Equal("index.html", Web.WebInjectionService.FilePattern);
+
+    [Theory]
+    [InlineData("(self.webpackChunk=self.webpackChunk||[]).push([[1],{}])")]
+    [InlineData("const page = '<html><body></body></html>';")]
+    [InlineData("")]
+    public void UnScriptNEstPasModifie(string contents)
+        => Assert.Equal(contents, Web.WebInjectionService.AddScript(new() { Contents = contents }));
+
     private static JsonObject Manga(long moduleId, string module, string id, string title, params (string Key, string Id)[] externalIds)
     {
         var ids = new JsonObject();
