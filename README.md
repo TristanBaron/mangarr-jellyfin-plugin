@@ -79,7 +79,7 @@ dotnet test
 Pour publier une version, change son numéro dans `Directory.Build.props`, enregistre le commit, puis pousse un tag annoté du même numéro. GitHub lance les tests, crée l'archive et met à jour le catalogue de Jellyfin. Le message du tag sert de notes de version.
 
 ```powershell
-git tag -a v0.4.0.0 -m "Mangas dans le menu et sur la page d'accueil"
+git tag -a v0.4.0.0 -m "Add Mangas to the menu and home page"
 git push origin main v0.4.0.0
 ```
 
@@ -92,3 +92,7 @@ git push origin main v0.4.0.0
 | 0.3 | Mangas dans la recherche de Jellyfin |
 | 0.4 | Entrée dans le menu, mangas sur la page d'accueil |
 | 1.0 | Version stable |
+
+## Licence
+
+[GPL-3.0](LICENSE)
