@@ -40,6 +40,29 @@ public sealed partial class AccountService
 
     public async Task<T> CallAsync<T>(JellyfinUser user, HttpMethod method, string path, object? body, CancellationToken ct)
     {
+        using var response = await SendAsync(user, method, path, body, ct).ConfigureAwait(false);
+        return await MangarrClient.ReadAsync<T>(response, ct).ConfigureAwait(false);
+    }
+
+    public async Task<CoverImage> ImageAsync(JellyfinUser user, string path, CancellationToken ct)
+    {
+        using var response = await SendAsync(user, HttpMethod.Get, path, null, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw await MangarrClient.ErrorAsync(response, ct).ConfigureAwait(false);
+        }
+
+        // Uniquement des images inertes : un SVG ou une page HTML s'exécuterait avec les droits de Jellyfin.
+        var type = response.Content.Headers.ContentType?.MediaType;
+        return type is "image/jpeg" or "image/png" or "image/webp" or "image/gif" or "image/avif"
+            ? new CoverImage(await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false), type)
+            : throw new MangarrException(502, "not_image", "Mangarr n'a pas renvoyé d'image.");
+    }
+
+    public void ForgetSessions() => _sessions.Clear();
+
+    private async Task<HttpResponseMessage> SendAsync(JellyfinUser user, HttpMethod method, string path, object? body, CancellationToken ct)
+    {
         var cookie = await SessionAsync(user, null, ct).ConfigureAwait(false);
         var response = await _client.SessionAsync(method, path, body, cookie, ct).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
@@ -49,18 +72,14 @@ public sealed partial class AccountService
             response = await _client.SessionAsync(method, path, body, cookie, ct).ConfigureAwait(false);
         }
 
-        using (response)
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
-            {
-                throw new MangarrException(502, "session_refused", "Mangarr refuse la session de ton compte.");
-            }
-
-            return await MangarrClient.ReadAsync<T>(response, ct).ConfigureAwait(false);
+            response.Dispose();
+            throw new MangarrException(502, "session_refused", "Mangarr refuse la session de ton compte.");
         }
-    }
 
-    public void ForgetSessions() => _sessions.Clear();
+        return response;
+    }
 
     /// <summary>Lie le compte existant du même nom, en remplaçant son mot de passe. Refusé pour un administrateur Mangarr.</summary>
     public Task LinkExistingAsync(JellyfinUser user, CancellationToken ct) => LockedAsync(user, async () =>

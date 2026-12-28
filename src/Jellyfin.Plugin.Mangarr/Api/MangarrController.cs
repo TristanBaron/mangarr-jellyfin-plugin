@@ -40,14 +40,16 @@ public class MangarrController : ApiBase
 {
     private readonly MangaService _mangas;
     private readonly ReadingService _reading;
+    private readonly DiscoverService _discover;
     private readonly AccountStore _store;
     private readonly Func<PluginConfiguration> _configuration;
 
-    public MangarrController(MangaService mangas, ReadingService reading, AccountStore store, Func<PluginConfiguration> configuration, IUserManager users)
+    public MangarrController(MangaService mangas, ReadingService reading, DiscoverService discover, AccountStore store, Func<PluginConfiguration> configuration, IUserManager users)
         : base(users)
     {
         _mangas = mangas;
         _reading = reading;
+        _discover = discover;
         _store = store;
         _configuration = configuration;
     }
@@ -61,6 +63,8 @@ public class MangarrController : ApiBase
         {
             name = user?.Name,
             allowed = user is not null && configuration.IsAllowed(user.Id),
+            home = configuration.HomeShelves.Length > 0,
+            homePosition = configuration.HomePosition,
             configured = MangarrClient.TryParseUrl(configuration.MangarrUrl, out _) && configuration.GroupId > 0 && !string.IsNullOrEmpty(_store.ApiKey)
         });
     }
@@ -73,6 +77,19 @@ public class MangarrController : ApiBase
             ? BadRequest()
             : Json(await _mangas.SearchAsync(AllowedUser(), query, ct).ConfigureAwait(false));
     }
+
+    /// <summary>Rangées de Discover choisies par l'administrateur pour l'accueil.</summary>
+    [HttpGet("Discover")]
+    public async Task<ActionResult> Discover(CancellationToken ct) =>
+        Json(await _discover.GetAsync(AllowedUser(), _configuration().HomeShelves, ct).ConfigureAwait(false));
+
+    [HttpGet("Discover/Cover/{seriesId:long}")]
+    public async Task<ActionResult> Cover([FromRoute] long seriesId, CancellationToken ct) =>
+        Image(await _discover.SeriesCoverAsync(AllowedUser(), seriesId, ct).ConfigureAwait(false));
+
+    [HttpGet("Discover/Thumbnail")]
+    public async Task<ActionResult> Thumbnail([FromQuery, Required, StringLength(4000)] string token, CancellationToken ct) =>
+        Image(await _discover.ThumbnailAsync(AllowedUser(), token, ct).ConfigureAwait(false));
 
     [HttpGet("Requests")]
     public async Task<ActionResult> Requests(CancellationToken ct) =>
@@ -118,6 +135,13 @@ public class MangarrController : ApiBase
         // L'adresse contient la version du plugin : une mise à jour change l'adresse.
         Response.Headers.CacheControl = "public, max-age=86400";
         return File(typeof(Plugin).Assembly.GetManifestResourceStream($"{typeof(Plugin).Namespace}.Web.{name}")!, type);
+    }
+
+    private FileContentResult Image(CoverImage image)
+    {
+        Response.Headers.CacheControl = "private, max-age=86400";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(image.Data, image.ContentType);
     }
 
     private JellyfinUser AllowedUser() => AllowedUser(_configuration());

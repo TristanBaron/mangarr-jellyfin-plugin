@@ -5,6 +5,8 @@ Plugin Jellyfin pour rechercher et demander des mangas à [Mangarr](https://gith
 - Recherche dans tous les fournisseurs de métadonnées actifs dans Mangarr, dans leur ordre de priorité. Rien n'est à recopier dans le plugin.
 - Chaque demande part du compte Mangarr de la personne. Le compte est créé à la première utilisation.
 - Résultats aussi dans la recherche de Jellyfin, sous ceux de Seerr si Jellyfin Enhanced les affiche. Avec les boutons de KefinTweaks, ils apparaissent dans **All**, **Books** et **Request**.
+- Entrée **Mangas** dans le menu de Jellyfin, dans le groupe de Jellyfin Enhanced s'il est installé, sinon juste avant les médiathèques.
+- Sur l'accueil, les rangées de la page Discover de Mangarr choisies par l'administrateur.
 - Suivi de ses demandes : en attente, acceptée, disponible, refusée.
 - L'administrateur choisit qui peut faire des demandes.
 - Clés pour lire sur son téléphone avec Paperback, Mihon ou une autre application compatible Komga.
@@ -20,13 +22,21 @@ La page s'affiche dans le navigateur et dans les applications qui intègrent l'i
 
 ## Installation
 
-1. Décompresse `mangarr_0.3.2.0.zip` dans un dossier `Mangarr_0.3.2.0`, à placer dans le dossier `plugins` de Jellyfin.
+1. Décompresse `mangarr_0.4.0.0.zip` dans un dossier `Mangarr_0.4.0.0`, à placer dans le dossier `plugins` de Jellyfin.
 2. Vérifie que le compte système de Jellyfin peut lire et écrire dans ce dossier, puis redémarre Jellyfin.
 3. Ouvre **Tableau de bord → Mangarr** et indique l'adresse et la clé API de Mangarr.
 4. Choisis le groupe des nouveaux comptes et les utilisateurs autorisés, puis enregistre.
-5. Recharge Jellyfin : un bouton en forme de livre apparaît en haut de la page.
+5. Recharge Jellyfin : **Mangas** apparaît dans le menu. Avec la disposition moderne de Jellyfin, qui n'a pas de menu sur grand écran, c'est un bouton en forme de livre en haut de la page.
 
 Pour valider automatiquement les demandes de quelqu'un, place son compte dans un groupe Mangarr qui le permet.
+
+## Page d'accueil
+
+Dans **Tableau de bord → Mangarr**, partie 4, choisis les rangées à afficher et leur place : mangas populaires, recommandés ou mis à jour récemment. Elles fonctionnent avec l'accueil d'origine, KefinTweaks et Home Screen Sections.
+
+- Les mangas populaires viennent des sources de Mangarr, sans fiche complète. Un clic lance donc la recherche de leur titre dans la page Mangas.
+- Les couvertures passent par Jellyfin : Mangarr n'a pas besoin d'être joignable depuis l'extérieur.
+- Afficher l'accueil avec une rangée active compte comme une première utilisation et crée le compte Mangarr de la personne.
 
 ## Lire sur son téléphone
 
@@ -34,7 +44,7 @@ L'onglet **Applications** de la page Mangas crée une clé par appareil et affic
 
 ## Se connecter à Mangarr avec Jellyfin
 
-Dans **Tableau de bord → Mangarr**, partie 4, indique les deux adresses puis choisis **Activer**. Le plugin règle Mangarr tout seul et sa page de connexion propose alors « Se connecter avec Jellyfin ».
+Dans **Tableau de bord → Mangarr**, partie 5, indique les deux adresses puis choisis **Activer**. Le plugin règle Mangarr tout seul et sa page de connexion propose alors « Se connecter avec Jellyfin ».
 
 - L'adresse de Jellyfin doit être celle que les gens ouvrent dans leur navigateur, et le serveur Mangarr doit pouvoir la joindre.
 - Seuls les utilisateurs autorisés dans le plugin peuvent se connecter ainsi, avec leur compte Mangarr lié.
@@ -66,4 +76,5 @@ dotnet test
 | 0.1 | Page Mangas : recherche, demandes, suivi |
 | 0.2 | Connexion à Mangarr avec Jellyfin, clé de lecture pour Paperback |
 | 0.3 | Mangas dans la recherche de Jellyfin |
+| 0.4 | Entrée dans le menu, mangas sur la page d'accueil |
 | 1.0 | Version stable |

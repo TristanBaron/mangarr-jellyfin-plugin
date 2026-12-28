@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.Mangarr.Mangarr;
 using MediaBrowser.Model.Plugins;
 
 namespace Jellyfin.Plugin.Mangarr.Configuration;
@@ -29,7 +30,13 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Utilisateurs Jellyfin autorisés quand <see cref="AllowAllUsers"/> est désactivé.</summary>
 #pragma warning disable CA1819 // Le sérialiseur XML de Jellyfin a besoin d'un tableau modifiable.
     public Guid[] AllowedUserIds { get; set; } = [];
+
+    /// <summary>Rangées de Discover affichées sur l'accueil de Jellyfin.</summary>
+    public string[] HomeShelves { get; set; } = [DiscoverService.Popular];
 #pragma warning restore CA1819
+
+    /// <summary>Nombre de sections de l'accueil placées avant celles des mangas.</summary>
+    public int HomePosition { get; set; } = 3;
 
     public bool IsAllowed(Guid userId) => AllowAllUsers || AllowedUserIds.Contains(userId);
 }

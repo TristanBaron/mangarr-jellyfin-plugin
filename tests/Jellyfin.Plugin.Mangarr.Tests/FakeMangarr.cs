@@ -30,6 +30,8 @@ public sealed class FakeMangarr : IAsyncDisposable
 
     public List<string> Lookups { get; } = [];
 
+    public string CoverType { get; set; } = "image/jpeg";
+
     public int Logins { get; private set; }
 
     /// <summary>Réglages de connexion externe enregistrés dans Mangarr.</summary>
@@ -128,6 +130,18 @@ public sealed class FakeMangarr : IAsyncDisposable
         {
             case "GET /api/v1/series/lookup":
                 return Lookup(c);
+            case "GET /api/v1/discover":
+                return c.Response.WriteAsync("""
+                    {"popular":[
+                        {"title":"Populaire","sourceName":"Une source","thumbnailUrl":"/base/api/v1/discover/thumbnail?token=abc.def"},
+                        {"title":"Piégé","thumbnailUrl":"/api/v1/discover/thumbnail?token=../../users"},
+                        {"title":"Présent","existingSeriesId":4}],
+                     "recommendations":[{"seriesId":7,"title":"Conseillé","genres":["Action","Drame"],"matchingGenres":["Drame"],"changedAt":"2026-12-01T00:00:00Z"}],
+                     "updates":null}
+                    """);
+            case "GET /api/v1/series/7/cover" or "GET /api/v1/discover/thumbnail":
+                c.Response.ContentType = CoverType;
+                return c.Response.WriteAsync(user + c.Request.QueryString);
             case "POST /api/v1/requests":
                 if ((string?)body!["id"] == "deja-la")
                 {

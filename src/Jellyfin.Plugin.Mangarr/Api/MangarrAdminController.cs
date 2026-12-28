@@ -30,6 +30,12 @@ public sealed class SettingsInput : ConnectionInput
 
     [JsonPropertyName("allowedUserIds")]
     public List<Guid>? AllowedUserIds { get; set; }
+
+    [JsonPropertyName("homeShelves")]
+    public List<string>? HomeShelves { get; set; }
+
+    [JsonPropertyName("homePosition")]
+    public int HomePosition { get; set; }
 }
 
 public sealed class SignInInput
@@ -73,6 +79,8 @@ public class MangarrAdminController : ApiBase
             hasApiKey = !string.IsNullOrEmpty(_store.ApiKey),
             groupId = configuration.GroupId,
             allowAllUsers = configuration.AllowAllUsers,
+            homeShelves = configuration.HomeShelves,
+            homePosition = configuration.HomePosition,
             pageAvailable = WebInjectionService.Registered,
             signIn = new
             {
@@ -126,6 +134,8 @@ public class MangarrAdminController : ApiBase
         plugin.Configuration.GroupId = input.GroupId;
         plugin.Configuration.AllowAllUsers = input.AllowAllUsers;
         plugin.Configuration.AllowedUserIds = input.AllowedUserIds?.Distinct().ToArray() ?? [];
+        plugin.Configuration.HomeShelves = DiscoverService.Shelves.Where(s => input.HomeShelves?.Contains(s) == true).ToArray();
+        plugin.Configuration.HomePosition = Math.Clamp(input.HomePosition, 0, 50);
         plugin.SaveConfiguration();
         _accounts.ForgetSessions();
         return NoContent();

@@ -66,6 +66,20 @@ public sealed record LookupResponse
     public long ModuleId { get; init; }
 }
 
+public sealed record DiscoverSourceItem(string Title, string? SourceName, string? ThumbnailUrl, long ExistingSeriesId);
+
+public sealed record DiscoverLibraryItem(
+    long SeriesId,
+    string Title,
+    string? Description,
+    string? Status,
+    List<string>? Genres,
+    List<string>? MatchingGenres,
+    string? LatestChapter,
+    DateTimeOffset ChangedAt);
+
+public sealed record DiscoverResponse(List<DiscoverSourceItem>? Popular, List<DiscoverLibraryItem>? Recommendations, List<DiscoverLibraryItem>? Updates);
+
 public sealed record RequestMetadata(string? CoverUrl, int Year, string? Description, string? Format, string? Url);
 
 public sealed record MangarrRequest

@@ -1,4 +1,4 @@
-/* Page Mangas et recherche du plugin Mangarr pour Jellyfin. */
+/* Page Mangas, menu, accueil et recherche du plugin Mangarr pour Jellyfin. */
 (() => {
     'use strict';
 
@@ -17,7 +17,7 @@
     const SIGN_IN_DELAY = 10 * 60 * 1000; // durée de validité d'une demande dans Mangarr
 
     let page = null;
-    let access = { key: null, allowed: false };
+    let access = { key: null, allowed: false, home: false, homePosition: 0 };
     let searchRun = 0;
     let lastFocus = null;
 
@@ -69,7 +69,34 @@
 
     // --- Éléments d'affichage ---------------------------------------------
 
+    /** Les couvertures de Discover passent par Jellyfin et demandent d'être connecté : elles se chargent à l'approche de l'écran. */
+    const protectedCovers = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            protectedCovers.unobserve(entry.target);
+            loadCover(entry.target);
+        }
+    }, { rootMargin: '400px' });
+
+    async function loadCover(image) {
+        const client = window.ApiClient;
+        try {
+            const response = await fetch(client.getUrl(image.dataset.cover), { headers: { Authorization: `MediaBrowser Token="${client.accessToken()}"` } });
+            if (!response.ok) throw new Error(response.status);
+            const url = URL.createObjectURL(await response.blob());
+            image.addEventListener('load', () => URL.revokeObjectURL(url), { once: true });
+            image.src = url;
+        } catch {
+            image.remove();
+        }
+    }
+
     function coverImage(manga) {
+        if (manga.cover) {
+            const image = el('img', { alt: '', 'data-cover': manga.cover });
+            protectedCovers.observe(image);
+            return image;
+        }
         if (!manga.coverUrl) return null;
         const image = el('img', { src: manga.coverUrl, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
         image.addEventListener('error', () => image.remove());
@@ -96,7 +123,7 @@
 
     // --- Recherche --------------------------------------------------------
 
-    const cardDetails = manga => [manga.year || null, manga.format].filter(Boolean).join(' · ');
+    const cardDetails = manga => manga.detail !== undefined ? manga.detail : [manga.year || null, manga.format].filter(Boolean).join(' · ');
 
     function resultCard(manga) {
         const card = el('button', { type: 'button', class: 'mgr-card', onclick: () => openDetails(manga, card) },
@@ -157,11 +184,12 @@
 
     /** Même structure que les affiches de Jellyfin et de Seerr : le thème s'applique donc de la même façon. */
     function nativeCard(manga) {
-        const open = () => openDetails(manga, card, nativeCard);
+        // Un titre venu d'une source n'a pas encore de fiche : on la cherche par son titre, comme le fait Mangarr.
+        const open = () => (manga.local === false ? openPage(manga.title) : openDetails(manga, card, nativeCard));
         const image = el('div', { class: 'cardImageContainer coveredImage cardContent focusable mgr-poster', tabindex: 0, role: 'button', 'aria-label': manga.title, onclick: open },
             el('span', { class: 'cardImageIcon material-icons menu_book', 'aria-hidden': 'true' }),
             coverImage(manga),
-            badge(manga));
+            manga.local ? null : badge(manga));
         image.addEventListener('keydown', event => {
             if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault();
@@ -199,6 +227,12 @@
         scroller.replaceWith(nativeRow([...scroller.querySelectorAll('.card')]));
     }
 
+    function attach(section, insert) {
+        section.remove();
+        renewRow(section);
+        insert();
+    }
+
     function nativeSection(output) {
         return el('div', { class: 'verticalSection emby-scroller-container mgr-native' },
             el('h2', { class: 'sectionTitle sectionTitle-cards focuscontainer-x padded-left padded-right' }, 'Mangas'),
@@ -212,9 +246,7 @@
     function placeNative(searchPage, section) {
         const parent = searchPage.querySelector('.jellyseerr-section') || searchPage;
         if (parent.lastElementChild === section) return;
-        section.remove();
-        renewRow(section);
-        parent.append(section);
+        attach(section, () => parent.append(section));
     }
 
     function syncNative() {
@@ -238,6 +270,73 @@
             native.timer = setTimeout(() => showResults(query, output, results => nativeRow(results.map(nativeCard)), () => native.section === section), 500);
         }
         placeNative(searchPage, native.section);
+    }
+
+    // --- Page d'accueil ---------------------------------------------------
+
+    const SHELVES = {
+        popular: 'Mangas populaires',
+        recommendations: 'Mangas recommandés pour toi',
+        updates: 'Mangas mis à jour récemment'
+    };
+    const HOME_LIFETIME = 15 * 60 * 1000;
+    const home = { key: null, time: 0, sections: [] };
+
+    async function loadHome() {
+        const key = access.key;
+        home.key = key;
+        home.time = Date.now();
+        let shelves = [];
+        try {
+            shelves = await api('Discover');
+        } catch {
+            // L'accueil reste utilisable sans Mangarr : nouvel essai plus tard, sans message.
+        }
+        if (access.key !== key) return;
+        for (const section of home.sections) section.remove();
+        home.sections = shelves.map(shelf => {
+            const mangas = shelf.items.map(manga => ({ ...manga, altTitles: [] }));
+            return el('div', { class: 'verticalSection emby-scroller-container mgr-home', 'data-category': 'none' },
+                el('h2', { class: 'sectionTitle sectionTitle-cards focuscontainer-x padded-left padded-right' }, SHELVES[shelf.id]),
+                nativeRow(mangas.map(nativeCard)));
+        });
+        syncHome();
+    }
+
+    /**
+     * KefinTweaks et Home Screen Sections rangent l'accueil avec la propriété CSS « order », et ajoutent leurs
+     * sections au fur et à mesure. On reprend donc le numéro de la section qui précède, juste après elle dans la page.
+     */
+    function placeHome(container, sections) {
+        const flex = getComputedStyle(container).display === 'flex';
+        const orderOf = node => Number(getComputedStyle(node).order) || 0;
+        const others = [...container.children]
+            .filter(node => !node.classList.contains('mgr-home') && node.id !== 'discovery-loading-indicator' && node.offsetHeight > 0);
+        if (flex) others.sort((a, b) => orderOf(a) - orderOf(b)); // tri stable
+        const before = others[Math.min(access.homePosition, others.length) - 1];
+        const order = !flex ? '' : String(before ? orderOf(before) : others.length ? orderOf(others[0]) - 1 : 0);
+        let previous = before;
+        for (const section of sections) {
+            if (section.style.order !== order) section.style.order = order;
+            const inPlace = section.parentElement === container
+                && (previous ? previous.nextElementSibling === section : container.firstElementChild === section);
+            if (!inPlace) attach(section, () => (previous ? previous.after(section) : container.prepend(section)));
+            previous = section;
+        }
+    }
+
+    function syncHome() {
+        const container = document.querySelector('.homePage:not(.hide) #homeTab .sections, .libraryPage:not(.hide) .homeSectionsContainer');
+        if (!access.allowed || !access.home || document.documentElement.classList.contains('layout-tv')) {
+            for (const section of home.sections) section.remove();
+            home.sections = [];
+            home.key = null;
+            return;
+        }
+        if (!container) return;
+        if (home.key !== access.key || Date.now() - home.time > HOME_LIFETIME) loadHome();
+        // Tant que l'accueil est vide, il n'est pas encore construit : on attend ses premières sections.
+        if (home.sections.length && container.childElementCount) placeHome(container, home.sections);
     }
 
     // --- Fiche et demande -------------------------------------------------
@@ -288,7 +387,7 @@
                     manga.altTitles.length ? el('p', { class: 'mgr-meta' }, manga.altTitles.join(' · ')) : null,
                     el('p', { class: 'mgr-meta' }, facts.join(' · ')),
                     el('p', { class: 'mgr-description' }, plainText(manga.description) || 'Pas de description.'),
-                    el('p', { class: 'mgr-meta' }, `Trouvé sur ${manga.providers.join(', ')}. `,
+                    manga.local ? null : el('p', { class: 'mgr-meta' }, `Trouvé sur ${manga.providers.join(', ')}. `,
                         manga.url ? el('a', { href: manga.url, target: '_blank', rel: 'noopener noreferrer' }, 'Voir la fiche') : null),
                     actions)));
         dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
@@ -542,24 +641,58 @@
     }
 
     /** L'entrée d'historique garde l'adresse de Jellyfin : le bouton Retour ferme simplement la page. */
-    function openPage() {
+    function openPage(query) {
         if (page) return;
         history.pushState({ ...history.state, [HISTORY_KEY]: true }, '');
         showPage();
+        if (!query) return;
+        const input = page.querySelector('input');
+        input.value = query;
+        input.blur();
+        search(query);
     }
 
     const syncWithHistory = () => (history.state?.[HISTORY_KEY] && access.allowed ? showPage() : hidePage());
 
-    // --- Bouton dans l'en-tête --------------------------------------------
+    // --- Accès à la page --------------------------------------------------
 
     function headerButton(className) {
-        return el('button', { type: 'button', class: `mgr-open-button ${className}`, title: 'Mangas', 'aria-label': 'Mangas', onclick: openPage }, icon('menu_book'));
+        return el('button', { type: 'button', class: `mgr-open-button ${className}`, title: 'Mangas', 'aria-label': 'Mangas', onclick: () => openPage() }, icon('menu_book'));
     }
 
+    function menuLink() {
+        const link = document.createElement('a', 'emby-linkbutton');
+        link.classList.add('navMenuOption', 'lnkMediaFolder', 'emby-button', 'mgr-menu');
+        link.href = '#';
+        link.append(
+            el('span', { class: 'material-icons navMenuOptionIcon menu_book', 'aria-hidden': 'true' }),
+            el('span', { class: 'sectionName navMenuOptionText' }, 'Mangas'));
+        link.addEventListener('click', event => {
+            event.preventDefault();
+            openPage();
+        });
+        return link;
+    }
+
+    /** Ajoute « Mangas » au menu : à la fin du groupe de Jellyfin Enhanced, sinon juste avant les médiathèques. */
+    function placeMenu() {
+        const drawer = document.querySelector('.mainDrawer-scrollContainer');
+        const modern = document.body.classList.contains('dashboardDocument') ? null : document.querySelector('.MuiDrawer-paper');
+        const group = document.querySelector('.jellyfinEnhancedSection');
+        const libraries = drawer?.querySelector('.libraryMenuOptions');
+        const parent = group || (libraries && !modern ? libraries.parentElement : modern && (modern.querySelector('[role=presentation]') || modern));
+        if (!parent) return false;
+        const next = group || modern ? null : libraries;
+        const link = document.querySelector('.mgr-menu') || menuLink();
+        if (link.parentElement !== parent || link.nextElementSibling !== next) parent.insertBefore(link, next);
+        return true;
+    }
+
+    /** La disposition moderne de Jellyfin n'a pas de menu sur grand écran : l'icône y reste le seul accès. */
     function placeButtons() {
-        const legacy = document.querySelector('.skinHeader .headerRight');
-        if (legacy && !legacy.querySelector('.mgr-open-button')) {
-            legacy.insertBefore(headerButton('headerButton headerButtonRight paper-icon-button-light'), legacy.querySelector('.headerSearchButton'));
+        if (placeMenu()) {
+            for (const button of document.querySelectorAll('.mgr-open-button')) button.remove();
+            return;
         }
         for (const toolbar of document.querySelectorAll('.MuiAppBar-root .MuiToolbar-root')) {
             // Le groupe de boutons (lecture, recherche) précède le menu de l'utilisateur.
@@ -569,7 +702,7 @@
     }
 
     function removeButtons() {
-        for (const button of document.querySelectorAll('.mgr-open-button')) button.remove();
+        for (const button of document.querySelectorAll('.mgr-open-button, .mgr-menu')) button.remove();
     }
 
     async function refresh() {
@@ -577,7 +710,7 @@
         const token = client?.accessToken?.();
         const key = token ? `${client.serverAddress()}|${token}` : null;
         if (key !== access.key) {
-            access = { key, allowed: false };
+            access = { key, allowed: false, home: false, homePosition: 0 };
             hidePage();
             removeButtons();
             if (key) {
@@ -585,6 +718,8 @@
                     const me = await api('Me');
                     if (access.key !== key) return;
                     access.allowed = me.allowed && me.configured;
+                    access.home = me.home;
+                    access.homePosition = me.homePosition;
                     const signIn = takeSignIn();
                     if (signIn) confirmSignIn(signIn, me.name);
                 } catch {
@@ -595,6 +730,7 @@
         }
         if (access.allowed && !document.documentElement.classList.contains('layout-tv')) placeButtons();
         syncNative();
+        syncHome();
     }
 
     keepSignIn();
