@@ -1,0 +1,182 @@
+<div id="MangarrConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <form id="mangarrForm">
+                <h2 class="sectionTitle">Mangarr</h2>
+                <p id="mangarrNoPage" style="display:none">Le plugin File Transformation n'est pas actif : la page Mangas ne peut pas s'afficher. Installe-le, puis redémarre Jellyfin.</p>
+
+                <h3>1. Connexion</h3>
+                <div class="inputContainer">
+                    <input is="emby-input" type="url" id="mangarrUrl" label="Adresse de Mangarr" placeholder="http://192.168.1.10:8787" required autocomplete="off" />
+                    <div class="fieldDescription">Adresse vue depuis le serveur Jellyfin. Une adresse locale en HTTP suffit.</div>
+                </div>
+                <div class="inputContainer">
+                    <input is="emby-input" type="password" id="mangarrKey" label="Clé API" autocomplete="new-password" />
+                    <div class="fieldDescription" id="mangarrKeyHelp"></div>
+                </div>
+                <button is="emby-button" type="button" id="mangarrTest" class="raised"><span>Tester la connexion</span></button>
+                <p id="mangarrStatus" role="status"></p>
+
+                <h3>2. Groupe des nouveaux comptes</h3>
+                <div class="selectContainer">
+                    <select is="emby-select" id="mangarrGroup" label="Groupe Mangarr" required></select>
+                    <div class="fieldDescription">Le plugin crée un compte Mangarr dans ce groupe à la première utilisation. Pour valider automatiquement les demandes de quelqu'un, change ensuite son groupe dans Mangarr.</div>
+                </div>
+
+                <h3>3. Utilisateurs autorisés</h3>
+                <label class="emby-checkbox-label">
+                    <input is="emby-checkbox" type="checkbox" id="mangarrAll" />
+                    <span>Autoriser tous les utilisateurs</span>
+                </label>
+                <div id="mangarrUsers"></div>
+
+                <button is="emby-button" type="submit" class="raised button-submit block"><span>Enregistrer</span></button>
+            </form>
+        </div>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var page = document.querySelector('#MangarrConfigPage');
+            var find = function (id) { return page.querySelector('#' + id); };
+            var settings = null;
+
+            var ACCOUNTS = {
+                none: 'Compte créé à la première utilisation',
+                ready: 'Lié au compte Mangarr « {0} »',
+                conflict: 'Un compte Mangarr « {0} » existe déjà. Est-ce la même personne ?',
+                broken: 'Mangarr refuse la connexion au compte « {0} »'
+            };
+
+            function api(path, method, body) {
+                return fetch(ApiClient.getUrl('Mangarr/Admin/' + path), {
+                    method: method || 'GET',
+                    headers: { Authorization: 'MediaBrowser Token="' + ApiClient.accessToken() + '"', 'Content-Type': 'application/json' },
+                    body: body ? JSON.stringify(body) : undefined
+                }).then(function (response) {
+                    if (response.status === 204) return null;
+                    return response.json().catch(function () { return {}; }).then(function (data) {
+                        if (!response.ok) throw new Error(data.message || 'Erreur ' + response.status);
+                        return data;
+                    });
+                });
+            }
+
+            function status(text) { find('mangarrStatus').textContent = text; }
+
+            function connection() {
+                return { url: find('mangarrUrl').value.trim(), apiKey: find('mangarrKey').value.trim() };
+            }
+
+            function showGroups(groups) {
+                var select = find('mangarrGroup');
+                var wanted = select.value || String(settings.groupId || '');
+                select.replaceChildren();
+                groups.forEach(function (group) {
+                    var note = group.isAdmins ? ' (administrateurs, non proposé)' : !group.usable ? ' (ne peut pas faire de demande)' : group.autoApprove ? ' (demandes validées automatiquement)' : '';
+                    var option = new Option(group.name + note, group.id);
+                    option.disabled = !group.usable;
+                    select.add(option);
+                });
+                var usable = groups.filter(function (g) { return g.usable; });
+                var kept = usable.some(function (g) { return String(g.id) === wanted; });
+                select.value = kept ? wanted : usable.length ? String(usable[0].id) : '';
+            }
+
+            function test() {
+                status('Connexion à Mangarr…');
+                return api('Test', 'POST', connection()).then(function (groups) {
+                    showGroups(groups);
+                    status('Mangarr répond et la clé API est acceptée.');
+                }).catch(function (error) { status(error.message); });
+            }
+
+            function resolve(user, operation, question) {
+                if (question && !window.confirm(question)) return;
+                Dashboard.showLoadingMsg();
+                api('Users/' + user.id + '/' + operation, 'POST').then(load)
+                    .catch(function (error) { Dashboard.alert(error.message); })
+                    .finally(function () { Dashboard.hideLoadingMsg(); });
+            }
+
+            function action(label, run) {
+                var button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'raised emby-button';
+                button.textContent = label;
+                button.addEventListener('click', run);
+                return button;
+            }
+
+            function showUsers() {
+                find('mangarrUsers').replaceChildren.apply(find('mangarrUsers'), settings.users.map(function (user) {
+                    var row = document.createElement('div');
+                    row.style.margin = '0 0 1.2em';
+                    var label = document.createElement('label');
+                    label.className = 'emby-checkbox-label';
+                    var box = document.createElement('input', { is: 'emby-checkbox' });
+                    box.type = 'checkbox';
+                    box.setAttribute('is', 'emby-checkbox');
+                    box.dataset.user = user.id;
+                    box.checked = user.allowed;
+                    var name = document.createElement('span');
+                    name.textContent = user.name;
+                    label.append(box, name);
+                    var state = document.createElement('div');
+                    state.className = 'fieldDescription';
+                    state.textContent = ACCOUNTS[user.accountState].replace('{0}', user.accountName || '');
+                    row.append(label, state);
+                    if (user.accountState === 'conflict') {
+                        row.append(
+                            action('Créer un compte séparé', function () { resolve(user, 'separate'); }),
+                            action('Lier ce compte', function () {
+                                resolve(user, 'link', 'Lier le compte Mangarr « ' + user.accountName + ' » à ' + user.name + ' ?\n\nSon mot de passe Mangarr sera remplacé et ses sessions ouvertes seront fermées.');
+                            }));
+                    } else if (user.accountState === 'broken') {
+                        row.append(action('Réparer le lien', function () {
+                            resolve(user, 'repair', 'Le mot de passe Mangarr de « ' + user.accountName + ' » sera remplacé. Continuer ?');
+                        }));
+                    }
+                    return row;
+                }));
+                toggleUsers();
+            }
+
+            function toggleUsers() {
+                find('mangarrUsers').querySelectorAll('[data-user]').forEach(function (box) { box.disabled = find('mangarrAll').checked; });
+            }
+
+            function load() {
+                return api('Settings').then(function (data) {
+                    settings = data;
+                    find('mangarrUrl').value = data.url;
+                    find('mangarrKey').value = '';
+                    find('mangarrKeyHelp').textContent = data.hasApiKey
+                        ? 'Une clé est enregistrée. Laisse vide pour la garder.'
+                        : 'Dans Mangarr : Settings, puis la section de la clé API. Elle reste sur le serveur Jellyfin.';
+                    find('mangarrAll').checked = data.allowAllUsers;
+                    find('mangarrNoPage').style.display = data.pageAvailable ? 'none' : '';
+                    showUsers();
+                    if (data.url && data.hasApiKey) return test();
+                }).catch(function (error) { status(error.message); });
+            }
+
+            find('mangarrTest').addEventListener('click', test);
+            find('mangarrAll').addEventListener('change', toggleUsers);
+            find('mangarrForm').addEventListener('submit', function (event) {
+                event.preventDefault();
+                var body = connection();
+                body.groupId = Number(find('mangarrGroup').value) || 0;
+                body.allowAllUsers = find('mangarrAll').checked;
+                body.allowedUserIds = Array.from(find('mangarrUsers').querySelectorAll('[data-user]'))
+                    .filter(function (box) { return box.checked; }).map(function (box) { return box.dataset.user; });
+                Dashboard.showLoadingMsg();
+                api('Settings', 'PUT', body).then(function () {
+                    Dashboard.processPluginConfigurationUpdateResult();
+                    return load();
+                }).catch(function (error) { Dashboard.alert(error.message); })
+                    .finally(function () { Dashboard.hideLoadingMsg(); });
+            });
+            page.addEventListener('pageshow', load);
+        })();
+    </script>
+</div>

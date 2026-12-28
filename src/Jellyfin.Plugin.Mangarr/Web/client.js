@@ -1,0 +1,354 @@
+/* Page Mangas du plugin Mangarr pour Jellyfin. */
+(() => {
+    'use strict';
+
+    if (window.__mangarrClient) return;
+    window.__mangarrClient = true;
+
+    const STATUS = {
+        pending: 'En attente',
+        approved: 'Acceptée',
+        available: 'Disponible',
+        declined: 'Refusée'
+    };
+    const PUBLICATION = { ongoing: 'En cours', completed: 'Terminé', hiatus: 'En pause', cancelled: 'Abandonné' };
+    const HISTORY_KEY = 'mangarrPage';
+
+    let page = null;
+    let access = { key: null, allowed: false };
+    let searchRun = 0;
+    let lastFocus = null;
+
+    // --- Outils -----------------------------------------------------------
+
+    /** Crée un élément. Le texte passe toujours par textContent : aucune donnée externe n'est interprétée en HTML. */
+    function el(tag, props = {}, ...children) {
+        const node = document.createElement(tag);
+        for (const [name, value] of Object.entries(props)) {
+            if (value === undefined || value === null || value === false) continue;
+            if (name === 'class') node.className = value;
+            else if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
+            else node.setAttribute(name, value === true ? '' : value);
+        }
+        node.append(...children.filter(c => c !== null && c !== undefined && c !== false));
+        return node;
+    }
+
+    const icon = name => el('span', { class: `material-icons ${name}`, 'aria-hidden': 'true' });
+
+    async function api(path, options = {}) {
+        const client = window.ApiClient;
+        const headers = { Authorization: `MediaBrowser Token="${client.accessToken()}"`, Accept: 'application/json' };
+        if (options.body) headers['Content-Type'] = 'application/json';
+        let response;
+        try {
+            response = await fetch(client.getUrl(`Mangarr/${path}`), {
+                method: options.method || 'GET',
+                headers,
+                body: options.body ? JSON.stringify(options.body) : undefined
+            });
+        } catch {
+            throw new Error('Jellyfin ne répond pas. Vérifie ta connexion.');
+        }
+        if (!response.ok) {
+            const problem = await response.json().catch(() => null);
+            const error = new Error(problem?.message || `Une erreur est survenue (${response.status}).`);
+            error.code = problem?.code;
+            throw error;
+        }
+        return response.status === 204 ? null : response.json();
+    }
+
+    /** Certains fournisseurs mettent du HTML dans leurs descriptions : on n'en garde que le texte. */
+    function plainText(value) {
+        const html = (value || '').replace(/<br\s*\/?>/gi, '\n');
+        return new DOMParser().parseFromString(html, 'text/html').body.textContent.trim();
+    }
+
+    // --- Éléments d'affichage ---------------------------------------------
+
+    function cover(manga) {
+        const box = el('div', { class: 'mgr-cover' }, icon('menu_book'));
+        if (manga.coverUrl) {
+            const image = el('img', { src: manga.coverUrl, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+            image.addEventListener('error', () => image.remove());
+            box.append(image);
+        }
+        return box;
+    }
+
+    function badge(manga) {
+        if (manga.inLibrary) return el('span', { class: 'mgr-badge mgr-available' }, 'Dans la bibliothèque');
+        if (!manga.requestStatus) return null;
+        return el('span', { class: `mgr-badge mgr-${manga.requestStatus}` },
+            manga.requestedByMe ? (STATUS[manga.requestStatus] || 'Demandé') : 'Déjà demandé');
+    }
+
+    function message(text, isError) {
+        return el('p', { class: `mgr-message${isError ? ' mgr-error' : ''}`, role: isError ? 'alert' : 'status' }, text);
+    }
+
+    // --- Recherche --------------------------------------------------------
+
+    function resultCard(manga) {
+        const details = [manga.year || null, manga.format].filter(Boolean).join(' · ');
+        const card = el('button', { type: 'button', class: 'mgr-card', onclick: () => openDetails(manga, card) },
+            cover(manga),
+            el('span', { class: 'mgr-title' }, manga.title),
+            el('span', { class: 'mgr-meta' }, details));
+        const state = badge(manga);
+        if (state) card.firstChild.append(state);
+        return card;
+    }
+
+    async function search(query) {
+        const run = ++searchRun;
+        const output = page.querySelector('.mgr-results');
+        if (query.length < 2) {
+            output.replaceChildren(message('Écris au moins deux lettres.'));
+            return;
+        }
+        output.replaceChildren(message('Recherche en cours…'));
+        try {
+            const found = await api(`Search?q=${encodeURIComponent(query)}`);
+            if (run !== searchRun || !page) return;
+            const parts = [];
+            if (found.failedProviders.length) {
+                parts.push(message(`Sans réponse : ${found.failedProviders.join(', ')}. Les résultats peuvent être incomplets.`));
+            }
+            if (!found.providers.length) {
+                parts.push(message('Aucun fournisseur de métadonnées n\'est actif dans Mangarr.', true));
+            } else if (found.results.length) {
+                parts.push(el('div', { class: 'mgr-grid' }, ...found.results.map(resultCard)));
+            } else {
+                parts.push(message('Aucun manga trouvé. Essaie le titre anglais ou japonais.'));
+            }
+            output.replaceChildren(...parts);
+        } catch (error) {
+            if (run === searchRun && page) output.replaceChildren(message(error.message, true));
+        }
+    }
+
+    // --- Fiche et demande -------------------------------------------------
+
+    function openDetails(manga, card) {
+        const dialog = el('dialog', { class: 'mgr-dialog', 'aria-label': manga.title });
+        const close = () => dialog.close();
+        const actions = el('div', { class: 'mgr-actions' });
+        const facts = [manga.year || null, manga.format, PUBLICATION[manga.status], ...manga.genres].filter(Boolean);
+
+        function renderActions(error) {
+            const state = badge(manga);
+            const canRequest = !manga.inLibrary && !manga.requestedByMe;
+            const parts = [];
+            if (error) parts.push(message(error, true));
+            if (state) parts.push(state);
+            if (canRequest) {
+                const note = el('input', { type: 'text', class: 'mgr-input', maxlength: 500, placeholder: 'Message pour l\'administrateur (facultatif)', 'aria-label': 'Message pour l\'administrateur' });
+                const send = el('button', { type: 'button', class: 'mgr-button mgr-primary' }, manga.requestStatus ? 'Demander aussi' : 'Demander');
+                send.addEventListener('click', async () => {
+                    send.disabled = true;
+                    send.textContent = 'Envoi…';
+                    try {
+                        const request = await api('Requests', { method: 'POST', body: { moduleId: manga.moduleId, id: manga.id, note: note.value.trim() } });
+                        manga.requestStatus = request.status;
+                        manga.requestedByMe = true;
+                        renderActions();
+                    } catch (failure) {
+                        if (failure.code === 'already_available') manga.inLibrary = true;
+                        renderActions(failure.message);
+                    }
+                    const updated = resultCard(manga);
+                    card.replaceWith(updated);
+                    card = updated;
+                });
+                parts.push(note, send);
+            }
+            actions.replaceChildren(...parts);
+        }
+
+        renderActions();
+        dialog.append(
+            el('button', { type: 'button', class: 'mgr-icon mgr-dialog-close', 'aria-label': 'Fermer', onclick: close }, icon('close')),
+            el('div', { class: 'mgr-details' },
+                cover(manga),
+                el('div', { class: 'mgr-details-text' },
+                    el('h2', {}, manga.title),
+                    manga.altTitles.length ? el('p', { class: 'mgr-meta' }, manga.altTitles.join(' · ')) : null,
+                    el('p', { class: 'mgr-meta' }, facts.join(' · ')),
+                    el('p', { class: 'mgr-description' }, plainText(manga.description) || 'Pas de description.'),
+                    el('p', { class: 'mgr-meta' }, `Trouvé sur ${manga.providers.join(', ')}. `,
+                        manga.url ? el('a', { href: manga.url, target: '_blank', rel: 'noopener noreferrer' }, 'Voir la fiche') : null),
+                    actions)));
+        dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
+        dialog.addEventListener('close', () => { dialog.remove(); card.focus(); });
+        page.append(dialog);
+        dialog.showModal();
+    }
+
+    // --- Mes demandes -----------------------------------------------------
+
+    function requestRow(request) {
+        const withdraw = el('button', { type: 'button', class: 'mgr-button' }, 'Annuler');
+        withdraw.addEventListener('click', async () => {
+            if (withdraw.dataset.confirm !== 'yes') {
+                withdraw.dataset.confirm = 'yes';
+                withdraw.textContent = 'Confirmer l\'annulation';
+                return;
+            }
+            withdraw.disabled = true;
+            try {
+                await api(`Requests/${request.id}`, { method: 'DELETE' });
+                loadRequests();
+            } catch (error) {
+                row.after(message(error.message, true));
+                withdraw.disabled = false;
+            }
+        });
+        const date = new Date(request.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+        const row = el('li', { class: 'mgr-request' },
+            cover(request),
+            el('div', { class: 'mgr-request-text' },
+                el('strong', {}, request.title),
+                el('span', { class: 'mgr-meta' }, `Demandé le ${date}`),
+                request.reason ? el('span', { class: 'mgr-meta' }, `Motif : ${request.reason}`) : null,
+                el('span', { class: `mgr-badge mgr-${request.status}` }, STATUS[request.status] || request.status)),
+            request.status === 'pending' ? withdraw : null);
+        return row;
+    }
+
+    async function loadRequests() {
+        const output = page.querySelector('.mgr-requests');
+        if (!output.childElementCount) output.replaceChildren(message('Chargement…'));
+        try {
+            const requests = await api('Requests');
+            if (!page) return;
+            output.replaceChildren(requests.length
+                ? el('ul', {}, ...requests.map(requestRow))
+                : message('Tu n\'as pas encore demandé de manga.'));
+        } catch (error) {
+            if (page) output.replaceChildren(message(error.message, true));
+        }
+    }
+
+    // --- Page -------------------------------------------------------------
+
+    function showTab(name) {
+        for (const tab of page.querySelectorAll('[role=tab]')) {
+            const selected = tab.dataset.tab === name;
+            tab.setAttribute('aria-selected', String(selected));
+            page.querySelector(`#mgr-panel-${tab.dataset.tab}`).hidden = !selected;
+        }
+        if (name === 'requests') loadRequests();
+    }
+
+    function buildPage() {
+        const input = el('input', { type: 'search', class: 'mgr-input', placeholder: 'Titre du manga', 'aria-label': 'Titre du manga', maxlength: 200, enterkeyhint: 'search', autocomplete: 'off' });
+        const form = el('form', { class: 'mgr-search', role: 'search' }, input,
+            el('button', { type: 'submit', class: 'mgr-button mgr-primary' }, 'Rechercher'));
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            input.blur();
+            search(input.value.trim());
+        });
+        const tab = (name, label) => el('button', { type: 'button', role: 'tab', id: `mgr-tab-${name}`, 'data-tab': name, 'aria-controls': `mgr-panel-${name}`, onclick: () => showTab(name) }, label);
+        return el('div', { id: 'mangarrPage', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Mangas' },
+            el('header', { class: 'mgr-header' },
+                el('button', { type: 'button', class: 'mgr-icon', 'aria-label': 'Retour', onclick: () => history.back() }, icon('arrow_back')),
+                el('h1', {}, 'Mangas'),
+                el('div', { class: 'mgr-tabs', role: 'tablist' }, tab('search', 'Rechercher'), tab('requests', 'Mes demandes'))),
+            el('main', { class: 'mgr-main' },
+                el('section', { id: 'mgr-panel-search', role: 'tabpanel', 'aria-labelledby': 'mgr-tab-search' }, form, el('div', { class: 'mgr-results', 'aria-live': 'polite' })),
+                el('section', { id: 'mgr-panel-requests', role: 'tabpanel', 'aria-labelledby': 'mgr-tab-requests', hidden: true }, el('div', { class: 'mgr-requests' }))));
+    }
+
+    function showPage() {
+        if (page) return;
+        lastFocus = document.activeElement;
+        page = buildPage();
+        // Évite que les raccourcis clavier de Jellyfin réagissent à la saisie.
+        page.addEventListener('keydown', event => {
+            event.stopPropagation();
+            if (event.key === 'Escape' && !page.querySelector('dialog[open]')) history.back();
+        });
+        document.body.append(page);
+        document.documentElement.classList.add('mgr-open');
+        showTab('search');
+        page.querySelector('input').focus();
+    }
+
+    function hidePage() {
+        if (!page) return;
+        searchRun++;
+        page.remove();
+        page = null;
+        document.documentElement.classList.remove('mgr-open');
+        lastFocus?.focus?.();
+    }
+
+    /** L'entrée d'historique garde l'adresse de Jellyfin : le bouton Retour ferme simplement la page. */
+    function openPage() {
+        if (page) return;
+        history.pushState({ ...history.state, [HISTORY_KEY]: true }, '');
+        showPage();
+    }
+
+    const syncWithHistory = () => (history.state?.[HISTORY_KEY] && access.allowed ? showPage() : hidePage());
+
+    // --- Bouton dans l'en-tête --------------------------------------------
+
+    function headerButton(className) {
+        return el('button', { type: 'button', class: `mgr-open-button ${className}`, title: 'Mangas', 'aria-label': 'Mangas', onclick: openPage }, icon('menu_book'));
+    }
+
+    function placeButtons() {
+        const legacy = document.querySelector('.skinHeader .headerRight');
+        if (legacy && !legacy.querySelector('.mgr-open-button')) {
+            legacy.insertBefore(headerButton('headerButton headerButtonRight paper-icon-button-light'), legacy.querySelector('.headerSearchButton'));
+        }
+        for (const toolbar of document.querySelectorAll('.MuiAppBar-root .MuiToolbar-root')) {
+            // Le groupe de boutons (lecture, recherche) précède le menu de l'utilisateur.
+            const group = [...toolbar.children].reverse().find(c => getComputedStyle(c).justifyContent === 'flex-end');
+            if (group && !group.querySelector('.mgr-open-button')) group.prepend(headerButton('mgr-modern'));
+        }
+    }
+
+    function removeButtons() {
+        for (const button of document.querySelectorAll('.mgr-open-button')) button.remove();
+    }
+
+    async function refresh() {
+        const client = window.ApiClient;
+        const token = client?.accessToken?.();
+        const key = token ? `${client.serverAddress()}|${token}` : null;
+        if (key !== access.key) {
+            access = { key, allowed: false };
+            hidePage();
+            removeButtons();
+            if (key) {
+                try {
+                    const me = await api('Me');
+                    if (access.key !== key) return;
+                    access.allowed = me.allowed && me.configured;
+                } catch {
+                    // Plugin désactivé ou serveur injoignable : pas de bouton, nouvel essai au prochain chargement.
+                }
+                if (access.allowed) syncWithHistory();
+            }
+        }
+        if (access.allowed && !document.documentElement.classList.contains('layout-tv')) placeButtons();
+    }
+
+    const script = document.getElementById('mangarr-client');
+    document.head.append(el('link', { rel: 'stylesheet', href: script.src.replace('client.js', 'client.css') }));
+    window.addEventListener('popstate', syncWithHistory);
+    window.addEventListener('hashchange', syncWithHistory);
+
+    let scheduled = false;
+    new MutationObserver(() => {
+        if (scheduled) return;
+        scheduled = true;
+        setTimeout(() => { scheduled = false; refresh(); }, 300);
+    }).observe(document.body, { childList: true, subtree: true });
+    refresh();
+})();

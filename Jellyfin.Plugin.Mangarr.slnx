@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Jellyfin.Plugin.Mangarr/Jellyfin.Plugin.Mangarr.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Jellyfin.Plugin.Mangarr.Tests/Jellyfin.Plugin.Mangarr.Tests.csproj" />
+  </Folder>
+</Solution>

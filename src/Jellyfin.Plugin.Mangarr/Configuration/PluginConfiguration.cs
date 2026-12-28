@@ -1,0 +1,26 @@
+using MediaBrowser.Model.Plugins;
+
+namespace Jellyfin.Plugin.Mangarr.Configuration;
+
+/// <summary>
+/// Réglages non sensibles. La clé API et les mots de passe techniques sont dans
+/// <see cref="Accounts.AccountStore"/>, hors de portée de l'API de configuration de Jellyfin.
+/// </summary>
+public class PluginConfiguration : BasePluginConfiguration
+{
+    /// <summary>Adresse de Mangarr vue depuis le serveur Jellyfin.</summary>
+    public string MangarrUrl { get; set; } = string.Empty;
+
+    /// <summary>Groupe Mangarr des comptes créés par le plugin.</summary>
+    public long GroupId { get; set; }
+
+    /// <summary>Autorise tous les utilisateurs Jellyfin à faire des demandes.</summary>
+    public bool AllowAllUsers { get; set; }
+
+    /// <summary>Utilisateurs Jellyfin autorisés quand <see cref="AllowAllUsers"/> est désactivé.</summary>
+#pragma warning disable CA1819 // Le sérialiseur XML de Jellyfin a besoin d'un tableau modifiable.
+    public Guid[] AllowedUserIds { get; set; } = [];
+#pragma warning restore CA1819
+
+    public bool IsAllowed(Guid userId) => AllowAllUsers || AllowedUserIds.Contains(userId);
+}
