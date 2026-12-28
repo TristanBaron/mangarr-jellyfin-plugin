@@ -69,13 +69,17 @@
 
     // --- Éléments d'affichage ---------------------------------------------
 
+    function coverImage(manga) {
+        if (!manga.coverUrl) return null;
+        const image = el('img', { src: manga.coverUrl, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+        image.addEventListener('error', () => image.remove());
+        return image;
+    }
+
     function cover(manga) {
         const box = el('div', { class: 'mgr-cover' }, icon('menu_book'));
-        if (manga.coverUrl) {
-            const image = el('img', { src: manga.coverUrl, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
-            image.addEventListener('error', () => image.remove());
-            box.append(image);
-        }
+        const image = coverImage(manga);
+        if (image) box.append(image);
         return box;
     }
 
@@ -92,19 +96,22 @@
 
     // --- Recherche --------------------------------------------------------
 
+    const cardDetails = manga => [manga.year || null, manga.format].filter(Boolean).join(' · ');
+
     function resultCard(manga) {
-        const details = [manga.year || null, manga.format].filter(Boolean).join(' · ');
         const card = el('button', { type: 'button', class: 'mgr-card', onclick: () => openDetails(manga, card) },
             cover(manga),
             el('span', { class: 'mgr-title' }, manga.title),
-            el('span', { class: 'mgr-meta' }, details));
+            el('span', { class: 'mgr-meta' }, cardDetails(manga)));
         const state = badge(manga);
         if (state) card.firstChild.append(state);
         return card;
     }
 
+    const grid = results => el('div', { class: 'mgr-grid' }, ...results.map(manga => resultCard(manga)));
+
     /** Affiche les résultats dans `output`, sauf si `isCurrent` indique qu'une autre recherche les a remplacés. */
-    async function showResults(query, output, listClass, isCurrent) {
+    async function showResults(query, output, list, isCurrent) {
         output.replaceChildren(message('Recherche en cours…'));
         try {
             const found = await api(`Search?q=${encodeURIComponent(query)}`);
@@ -116,7 +123,7 @@
             if (!found.providers.length) {
                 parts.push(message('Aucun fournisseur de métadonnées n\'est actif dans Mangarr.', true));
             } else if (found.results.length) {
-                parts.push(el('div', { class: listClass }, ...found.results.map(resultCard)));
+                parts.push(list(found.results));
             } else {
                 parts.push(message('Aucun manga trouvé. Essaie le titre anglais ou japonais.'));
             }
@@ -133,7 +140,7 @@
             output.replaceChildren(message('Écris au moins deux lettres.'));
             return;
         }
-        showResults(query, output, 'mgr-grid', () => run === searchRun && page);
+        showResults(query, output, grid, () => run === searchRun && page);
     }
 
     // --- Recherche de Jellyfin --------------------------------------------
@@ -148,13 +155,53 @@
         native.query = native.section = null;
     }
 
+    /** Même structure que les affiches de Jellyfin et de Seerr : le thème s'applique donc de la même façon. */
+    function nativeCard(manga) {
+        const open = () => openDetails(manga, card, nativeCard);
+        const image = el('div', { class: 'cardImageContainer coveredImage cardContent focusable mgr-poster', tabindex: 0, role: 'button', 'aria-label': manga.title, onclick: open },
+            el('span', { class: 'cardImageIcon material-icons menu_book', 'aria-hidden': 'true' }),
+            coverImage(manga),
+            badge(manga));
+        image.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            open();
+        });
+        const title = document.createElement('a', 'emby-linkbutton');
+        title.classList.add('mgr-native-link');
+        title.tabIndex = -1; // l'affiche est déjà accessible au clavier
+        title.append(el('bdi', {}, manga.title));
+        const card = el('div', { class: 'card overflowPortraitCard card-hoverable mgr-native-card' },
+            el('div', { class: 'cardBox cardBox-bottompadded' },
+                el('div', { class: 'cardScalable' },
+                    el('div', { class: 'cardPadder cardPadder-overflowPortrait' }),
+                    image),
+                el('div', { class: 'cardText cardTextCentered cardText-first', title: manga.title, onclick: open }, title),
+                el('div', { class: 'cardText cardTextCentered cardText-secondary' }, el('bdi', {}, cardDetails(manga) || '\u00a0'))));
+        return card;
+    }
+
+    /** Le défilement et les flèches viennent du composant « emby-scroller » de Jellyfin. */
+    function nativeRow(cards) {
+        const scroller = document.createElement('div', 'emby-scroller');
+        scroller.className = 'padded-top-focusscale padded-bottom-focusscale emby-scroller';
+        scroller.dataset.horizontal = 'true';
+        scroller.dataset.centerfocus = 'card';
+        scroller.append(el('div', { class: 'focuscontainer-x itemsContainer scrollSlider' }, ...cards));
+        return scroller;
+    }
+
+    /** Une fois retiré de la page, ce composant ne défile plus et double ses flèches : on en recrée un avec les mêmes affiches. */
+    function renewRow(section) {
+        const scroller = section.querySelector('.emby-scroller');
+        if (!scroller) return;
+        for (const buttons of section.querySelectorAll('.emby-scrollbuttons')) buttons.remove();
+        scroller.replaceWith(nativeRow([...scroller.querySelectorAll('.card')]));
+    }
+
     function nativeSection(output) {
-        const scroll = direction => () => output.querySelector('.mgr-row')?.scrollBy({ left: direction * output.clientWidth * .8, behavior: 'smooth' });
-        return el('div', { class: 'verticalSection mgr-native' },
-            el('div', { class: 'mgr-native-title padded-left padded-right' },
-                el('h2', { class: 'sectionTitle' }, 'Mangas'),
-                el('button', { type: 'button', class: 'mgr-icon', 'aria-label': 'Mangas précédents', onclick: scroll(-1) }, icon('chevron_left')),
-                el('button', { type: 'button', class: 'mgr-icon', 'aria-label': 'Mangas suivants', onclick: scroll(1) }, icon('chevron_right'))),
+        return el('div', { class: 'verticalSection emby-scroller-container mgr-native' },
+            el('h2', { class: 'sectionTitle sectionTitle-cards focuscontainer-x padded-left padded-right' }, 'Mangas'),
             output);
     }
 
@@ -164,7 +211,10 @@
      */
     function placeNative(searchPage, section) {
         const parent = searchPage.querySelector('.jellyseerr-section') || searchPage;
-        if (parent.lastElementChild !== section) parent.append(section);
+        if (parent.lastElementChild === section) return;
+        section.remove();
+        renewRow(section);
+        parent.append(section);
     }
 
     function syncNative() {
@@ -185,14 +235,14 @@
             const section = nativeSection(output);
             native.query = query;
             native.section = section;
-            native.timer = setTimeout(() => showResults(query, output, 'mgr-row', () => native.section === section), 500);
+            native.timer = setTimeout(() => showResults(query, output, results => nativeRow(results.map(nativeCard)), () => native.section === section), 500);
         }
         placeNative(searchPage, native.section);
     }
 
     // --- Fiche et demande -------------------------------------------------
 
-    function openDetails(manga, card) {
+    function openDetails(manga, card, buildCard = resultCard) {
         const dialog = el('dialog', { class: 'mgr-dialog', 'aria-label': manga.title });
         const close = () => dialog.close();
         const actions = el('div', { class: 'mgr-actions' });
@@ -219,7 +269,7 @@
                         if (failure.code === 'already_available') manga.inLibrary = true;
                         renderActions(failure.message);
                     }
-                    const updated = resultCard(manga);
+                    const updated = buildCard(manga);
                     card.replaceWith(updated);
                     card = updated;
                 });
@@ -243,7 +293,7 @@
                     actions)));
         dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
         dialog.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
-        dialog.addEventListener('close', () => { dialog.remove(); card.focus(); });
+        dialog.addEventListener('close', () => { dialog.remove(); (card.querySelector('.focusable') || card).focus(); });
         (page || document.body).append(dialog);
         dialog.showModal();
     }

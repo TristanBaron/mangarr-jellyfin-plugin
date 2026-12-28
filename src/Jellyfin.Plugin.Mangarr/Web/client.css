@@ -1,4 +1,4 @@
-#mangarrPage, .mgr-dialog, .mgr-native {
+#mangarrPage, .mgr-dialog, .mgr-native-results {
     --mgr-bg: var(--jf-palette-background-default, #101010);
     --mgr-surface: var(--jf-palette-background-paper, #202020);
     --mgr-text: var(--jf-palette-text-primary, #fff);
@@ -147,23 +147,17 @@
 .mgr-cover .mgr-badge { position: absolute; left: .4rem; bottom: .4rem; }
 .mgr-card:hover .mgr-cover { filter: brightness(1.15); }
 
-.mgr-native { margin-block: 1em; color: var(--mgr-text); }
-.mgr-native *, .mgr-native *::before { box-sizing: border-box; }
-.mgr-native :focus-visible { outline: 2px solid var(--mgr-accent); outline-offset: 2px; }
-.mgr-native-title { display: flex; align-items: center; }
-.mgr-native-title h2 { flex: 1; margin: 0; }
+/* Section de la recherche : tailles, marges et couleurs viennent de Jellyfin et du thème. */
+.mgr-native { margin-bottom: 1em; }
+.jellyseerr-section > .mgr-native { margin-top: 1em; }
+/* Sans boîte propre : Jellyfin place ainsi ses flèches par rapport à la section, à hauteur du titre. */
+.mgr-native-results { display: contents; }
 .mgr-native-results > .mgr-message { margin: .5rem 0; padding-inline: max(env(safe-area-inset-left), 3.3%); }
-
-.mgr-row {
-    display: flex;
-    gap: 1.25rem;
-    padding: .5rem max(env(safe-area-inset-left), 3.3%) 1rem;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-}
-
-.mgr-row .mgr-card { flex: 0 0 clamp(110px, 11.6vw, 210px); }
+.mgr-native-card { cursor: pointer; }
+.cardText > .mgr-native-link { margin: 0 !important; padding: 0 !important; color: inherit; text-decoration: none; }
+.mgr-native-card .cardText-secondary { display: flex; justify-content: center; align-items: center; min-height: 24px; }
+.mgr-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.mgr-poster .mgr-badge { position: absolute; left: .4rem; bottom: .4rem; max-width: calc(100% - .8rem); box-sizing: border-box; white-space: normal; text-align: left; }
 /* Jellyfin Enhanced, mode « bibliothèque seulement » : ce sont des résultats à demander, comme ceux de Seerr. */
 .je-search-library .mgr-native { display: none; }
 /* La marge de bas de page de KefinTweaks séparerait trop les deux sections. */
@@ -242,10 +236,6 @@
     background: none;
     color: inherit;
     cursor: pointer;
-}
-
-@media (hover: none) {
-    .mgr-native-title .mgr-icon { display: none; }
 }
 
 @media (max-width: 600px) {
