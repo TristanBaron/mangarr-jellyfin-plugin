@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Jellyfin.Plugin.Mangarr.Accounts;
 using Jellyfin.Plugin.Mangarr.Mangarr;
+using Jellyfin.Plugin.Mangarr.SignIn;
 using Jellyfin.Plugin.Mangarr.Web;
 using MediaBrowser.Common.Api;
 using MediaBrowser.Controller.Library;
@@ -31,6 +32,18 @@ public sealed class SettingsInput : ConnectionInput
     public List<Guid>? AllowedUserIds { get; set; }
 }
 
+public sealed class SignInInput
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    [JsonPropertyName("jellyfinUrl")]
+    public string? JellyfinUrl { get; set; }
+
+    [JsonPropertyName("mangarrUrl")]
+    public string? MangarrUrl { get; set; }
+}
+
 /// <summary>Réglages du plugin. La clé API est enregistrée mais jamais renvoyée.</summary>
 [Authorize(Policy = Policies.RequiresElevation)]
 [Route("Mangarr/Admin")]
@@ -39,13 +52,15 @@ public class MangarrAdminController : ApiBase
     private readonly MangarrClient _client;
     private readonly AccountStore _store;
     private readonly AccountService _accounts;
+    private readonly SignInSetup _signIn;
 
-    public MangarrAdminController(MangarrClient client, AccountStore store, AccountService accounts, IUserManager users)
+    public MangarrAdminController(MangarrClient client, AccountStore store, AccountService accounts, SignInSetup signIn, IUserManager users)
         : base(users)
     {
         _client = client;
         _store = store;
         _accounts = accounts;
+        _signIn = signIn;
     }
 
     [HttpGet("Settings")]
@@ -59,6 +74,12 @@ public class MangarrAdminController : ApiBase
             groupId = configuration.GroupId,
             allowAllUsers = configuration.AllowAllUsers,
             pageAvailable = WebInjectionService.Registered,
+            signIn = new
+            {
+                enabled = configuration.SignInEnabled,
+                jellyfinUrl = configuration.JellyfinUrl,
+                mangarrUrl = Uri.TryCreate(configuration.SignInRedirectUri, UriKind.Absolute, out var redirect) ? redirect.GetLeftPart(UriPartial.Authority) : string.Empty
+            },
             users = Users.GetUsers().OrderBy(u => u.Username, StringComparer.CurrentCultureIgnoreCase).Select(u =>
             {
                 var account = _store.Get(u.Id);
@@ -107,6 +128,14 @@ public class MangarrAdminController : ApiBase
         plugin.Configuration.AllowedUserIds = input.AllowedUserIds?.Distinct().ToArray() ?? [];
         plugin.SaveConfiguration();
         _accounts.ForgetSessions();
+        return NoContent();
+    }
+
+    /// <summary>Active ou coupe la connexion à Mangarr avec le compte Jellyfin.</summary>
+    [HttpPut("SignIn")]
+    public async Task<ActionResult> SetSignIn([FromBody] SignInInput input, CancellationToken ct)
+    {
+        await (input.Enabled ? _signIn.EnableAsync(input.JellyfinUrl, input.MangarrUrl, ct) : _signIn.DisableAsync(ct)).ConfigureAwait(false);
         return NoContent();
     }
 

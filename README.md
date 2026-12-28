@@ -6,6 +6,8 @@ Plugin Jellyfin pour rechercher et demander des mangas à [Mangarr](https://gith
 - Chaque demande part du compte Mangarr de la personne. Le compte est créé à la première utilisation.
 - Suivi de ses demandes : en attente, acceptée, disponible, refusée.
 - L'administrateur choisit qui peut faire des demandes.
+- Clés pour lire sur son téléphone avec Paperback, Mihon ou une autre application compatible Komga.
+- En option, connexion à Mangarr avec son compte Jellyfin.
 
 ## Prérequis
 
@@ -17,7 +19,7 @@ La page s'affiche dans le navigateur et dans les applications qui intègrent l'i
 
 ## Installation
 
-1. Décompresse `mangarr_0.1.2.0.zip` dans un dossier `Mangarr_0.1.2.0`, à placer dans le dossier `plugins` de Jellyfin.
+1. Décompresse `mangarr_0.2.0.0.zip` dans un dossier `Mangarr_0.2.0.0`, à placer dans le dossier `plugins` de Jellyfin.
 2. Vérifie que le compte système de Jellyfin peut lire et écrire dans ce dossier, puis redémarre Jellyfin.
 3. Ouvre **Tableau de bord → Mangarr** et indique l'adresse et la clé API de Mangarr.
 4. Choisis le groupe des nouveaux comptes et les utilisateurs autorisés, puis enregistre.
@@ -25,11 +27,25 @@ La page s'affiche dans le navigateur et dans les applications qui intègrent l'i
 
 Pour valider automatiquement les demandes de quelqu'un, place son compte dans un groupe Mangarr qui le permet.
 
+## Lire sur son téléphone
+
+L'onglet **Applications** de la page Mangas crée une clé par appareil et affiche l'adresse à recopier. Dans Mangarr, il faut d'abord ouvrir **Settings → Reading apps**, autoriser les applications Komga et renseigner l'adresse qu'elles doivent utiliser.
+
+## Se connecter à Mangarr avec Jellyfin
+
+Dans **Tableau de bord → Mangarr**, partie 4, indique les deux adresses puis choisis **Activer**. Le plugin règle Mangarr tout seul et sa page de connexion propose alors « Se connecter avec Jellyfin ».
+
+- L'adresse de Jellyfin doit être celle que les gens ouvrent dans leur navigateur, et le serveur Mangarr doit pouvoir la joindre.
+- Seuls les utilisateurs autorisés dans le plugin peuvent se connecter ainsi, avec leur compte Mangarr lié.
+- Si une autre connexion externe est déjà active dans Mangarr, elle n'est pas remplacée.
+- Avant de désinstaller le plugin, choisis **Désactiver** pour retirer le bouton de Mangarr.
+
 ## Comptes et sécurité
 
 - Le navigateur ne parle qu'à Jellyfin. La clé API et les mots de passe techniques restent sur le serveur, dans `data/mangarr/accounts.json`. Ce fichier n'est pas chiffré : protège-le comme une sauvegarde de Jellyfin.
 - Si un compte Mangarr du même nom existe déjà, il n'est jamais lié tout seul. L'administrateur choisit dans les réglages de le lier (son mot de passe est alors remplacé) ou de créer un compte séparé. Un administrateur de Mangarr ne peut pas être lié.
-- La connexion par mot de passe doit rester active dans Mangarr.
+- La connexion par mot de passe (*Keep password sign-in for everyone*) doit rester active dans Mangarr.
+- « Se connecter avec Jellyfin » suit OpenID Connect, avec un code à usage unique valable une minute, PKCE et une seule adresse de retour autorisée. Le mot de passe Jellyfin n'est jamais transmis à Mangarr.
 
 ## Développement
 

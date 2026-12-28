@@ -17,6 +17,15 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Autorise tous les utilisateurs Jellyfin à faire des demandes.</summary>
     public bool AllowAllUsers { get; set; }
 
+    /// <summary>Permet d'ouvrir Mangarr avec son compte Jellyfin.</summary>
+    public bool SignInEnabled { get; set; }
+
+    /// <summary>Adresse de Jellyfin, valable pour les navigateurs et pour Mangarr.</summary>
+    public string JellyfinUrl { get; set; } = string.Empty;
+
+    /// <summary>Seule adresse de Mangarr vers laquelle renvoyer une connexion confirmée.</summary>
+    public string SignInRedirectUri { get; set; } = string.Empty;
+
     /// <summary>Utilisateurs Jellyfin autorisés quand <see cref="AllowAllUsers"/> est désactivé.</summary>
 #pragma warning disable CA1819 // Le sérialiseur XML de Jellyfin a besoin d'un tableau modifiable.
     public Guid[] AllowedUserIds { get; set; } = [];

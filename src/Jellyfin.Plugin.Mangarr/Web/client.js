@@ -13,6 +13,8 @@
     };
     const PUBLICATION = { ongoing: 'En cours', completed: 'Terminé', hiatus: 'En pause', cancelled: 'Abandonné' };
     const HISTORY_KEY = 'mangarrPage';
+    const SIGN_IN_KEY = 'mangarrSignIn';
+    const SIGN_IN_DELAY = 10 * 60 * 1000; // durée de validité d'une demande dans Mangarr
 
     let page = null;
     let access = { key: null, allowed: false };
@@ -231,6 +233,147 @@
         }
     }
 
+    // --- Applications de lecture ------------------------------------------
+
+    /** Le presse-papiers moderne n'existe qu'en HTTPS : en HTTP, on copie la sélection du champ. */
+    async function copy(input) {
+        try {
+            await navigator.clipboard.writeText(input.value);
+            return true;
+        } catch {
+            input.focus();
+            input.select();
+            input.setSelectionRange(0, input.value.length);
+            return document.execCommand('copy');
+        }
+    }
+
+    function copyField(label, value) {
+        const input = el('input', { type: 'text', class: 'mgr-input', readonly: true, value, 'aria-label': label });
+        const button = el('button', { type: 'button', class: 'mgr-button' }, 'Copier');
+        button.addEventListener('click', async () => { button.textContent = await copy(input) ? 'Copié' : 'Sélectionné'; });
+        return el('div', { class: 'mgr-field' }, el('span', {}, label), el('div', { class: 'mgr-field-row' }, input, button));
+    }
+
+    function keyRow(key) {
+        const day = value => new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+        const remove = el('button', { type: 'button', class: 'mgr-button', 'aria-label': `Supprimer la clé ${key.comment}` }, 'Supprimer');
+        const row = el('li', { class: 'mgr-request' },
+            el('div', { class: 'mgr-request-text' },
+                el('strong', {}, key.comment || 'Application'),
+                el('span', { class: 'mgr-meta' }, key.lastUsedAt
+                    ? `Dernière utilisation le ${day(key.lastUsedAt)}${key.lastClient ? ` avec ${key.lastClient}` : ''}`
+                    : `Créée le ${day(key.createdAt)}, jamais utilisée`)),
+            remove);
+        remove.addEventListener('click', async () => {
+            if (remove.dataset.confirm !== 'yes') {
+                remove.dataset.confirm = 'yes';
+                remove.textContent = 'Confirmer : l\'application sera déconnectée';
+                return;
+            }
+            remove.disabled = true;
+            try {
+                await api(`ReadingKeys/${key.id}`, { method: 'DELETE' });
+                loadReading();
+            } catch (error) {
+                row.after(message(error.message, true));
+                remove.disabled = false;
+            }
+        });
+        return row;
+    }
+
+    async function loadReading(created) {
+        const output = page.querySelector('.mgr-reading');
+        if (!output.childElementCount) output.replaceChildren(message('Chargement…'));
+        let reading;
+        try {
+            reading = await api('Reading');
+        } catch (error) {
+            if (!page) return;
+            // Une clé créée n'est affichée qu'une fois : elle reste visible même si la liste ne se charge pas.
+            output.replaceChildren(...(created ? [createdKey(created, '')] : []), message(error.message, true));
+            return;
+        }
+        if (!page) return;
+        if (!reading.enabled) {
+            output.replaceChildren(message('Les applications de lecture sont désactivées dans Mangarr. Un administrateur peut les activer dans Settings → Reading apps.'));
+            return;
+        }
+        const name = el('input', { type: 'text', class: 'mgr-input', maxlength: 60, required: true, placeholder: 'Nom de l\'appareil, par exemple iPhone', 'aria-label': 'Nom de l\'appareil', autocomplete: 'off' });
+        const send = el('button', { type: 'submit', class: 'mgr-button mgr-primary' }, 'Créer une clé');
+        const form = el('form', { class: 'mgr-search' }, name, send);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!name.value.trim()) return;
+            send.disabled = true;
+            try {
+                const key = await api('ReadingKeys', { method: 'POST', body: { name: name.value.trim() } });
+                if (page) loadReading(key.key);
+            } catch (error) {
+                form.after(message(error.message, true));
+                send.disabled = false;
+            }
+        });
+        output.replaceChildren(...[
+            el('p', { class: 'mgr-message' }, 'Lis tes mangas sur ton téléphone avec Paperback, Mihon ou une autre application compatible Komga. Crée une clé par appareil.'),
+            created ? createdKey(created, reading.address) : null,
+            form,
+            reading.keys.length ? el('ul', {}, ...reading.keys.map(keyRow)) : null
+        ].filter(Boolean));
+    }
+
+    function createdKey(key, address) {
+        return el('div', { class: 'mgr-new-key', role: 'status' },
+            el('strong', {}, 'Clé créée. Copie-la maintenant : elle ne sera plus affichée.'),
+            address ? copyField('Adresse du serveur', address)
+                : el('p', { class: 'mgr-meta' }, 'Demande l\'adresse du serveur à ton administrateur : elle se règle dans Mangarr, dans Settings → Reading apps.'),
+            copyField('Mot de passe ou clé API', key),
+            el('p', { class: 'mgr-meta' }, 'Dans Paperback, ajoute l\'extension Komga. Le nom d\'utilisateur est libre : mets par exemple ton prénom.'));
+    }
+
+    // --- Se connecter à Mangarr avec Jellyfin -----------------------------
+
+    /** Mangarr renvoie vers Jellyfin avec sa demande dans l'adresse. Elle est gardée le temps de se connecter à Jellyfin. */
+    function keepSignIn() {
+        const url = new URL(location.href);
+        const query = url.searchParams.get(SIGN_IN_KEY);
+        if (!query) return;
+        sessionStorage.setItem(SIGN_IN_KEY, JSON.stringify({ query, time: Date.now() }));
+        url.searchParams.delete(SIGN_IN_KEY);
+        history.replaceState(history.state, '', url);
+    }
+
+    function takeSignIn() {
+        const saved = JSON.parse(sessionStorage.getItem(SIGN_IN_KEY) || 'null');
+        sessionStorage.removeItem(SIGN_IN_KEY);
+        return saved && Date.now() - saved.time < SIGN_IN_DELAY ? saved.query : null;
+    }
+
+    function confirmSignIn(query, name) {
+        const dialog = el('dialog', { class: 'mgr-dialog mgr-sign-in', 'aria-labelledby': 'mgr-sign-in-title' });
+        const output = el('div', { 'aria-live': 'polite' });
+        const accept = el('button', { type: 'button', class: 'mgr-button mgr-primary' }, 'Continuer');
+        accept.addEventListener('click', async () => {
+            accept.disabled = true;
+            try {
+                location.assign((await api('Oidc/Approve', { method: 'POST', body: { query } })).url);
+            } catch (error) {
+                output.replaceChildren(message(error.message, true));
+                accept.disabled = false;
+            }
+        });
+        dialog.append(
+            el('h2', { id: 'mgr-sign-in-title' }, 'Ouvrir Mangarr'),
+            el('p', {}, `Tu vas te connecter à Mangarr en tant que ${name}.`),
+            output,
+            el('div', { class: 'mgr-actions' }, accept, el('button', { type: 'button', class: 'mgr-button', onclick: () => dialog.close() }, 'Annuler')));
+        dialog.addEventListener('keydown', event => event.stopPropagation());
+        dialog.addEventListener('close', () => dialog.remove());
+        document.body.append(dialog);
+        dialog.showModal();
+    }
+
     // --- Page -------------------------------------------------------------
 
     function showTab(name) {
@@ -240,6 +383,7 @@
             page.querySelector(`#mgr-panel-${tab.dataset.tab}`).hidden = !selected;
         }
         if (name === 'requests') loadRequests();
+        if (name === 'reading') loadReading();
     }
 
     function buildPage() {
@@ -256,10 +400,11 @@
             el('header', { class: 'mgr-header' },
                 el('button', { type: 'button', class: 'mgr-icon', 'aria-label': 'Retour', onclick: () => history.back() }, icon('arrow_back')),
                 el('h1', {}, 'Mangas'),
-                el('div', { class: 'mgr-tabs', role: 'tablist' }, tab('search', 'Rechercher'), tab('requests', 'Mes demandes'))),
+                el('div', { class: 'mgr-tabs', role: 'tablist' }, tab('search', 'Rechercher'), tab('requests', 'Mes demandes'), tab('reading', 'Applications'))),
             el('main', { class: 'mgr-main' },
                 el('section', { id: 'mgr-panel-search', role: 'tabpanel', 'aria-labelledby': 'mgr-tab-search' }, form, el('div', { class: 'mgr-results', 'aria-live': 'polite' })),
-                el('section', { id: 'mgr-panel-requests', role: 'tabpanel', 'aria-labelledby': 'mgr-tab-requests', hidden: true }, el('div', { class: 'mgr-requests' }))));
+                el('section', { id: 'mgr-panel-requests', role: 'tabpanel', 'aria-labelledby': 'mgr-tab-requests', hidden: true }, el('div', { class: 'mgr-requests' })),
+                el('section', { id: 'mgr-panel-reading', role: 'tabpanel', 'aria-labelledby': 'mgr-tab-reading', hidden: true }, el('div', { class: 'mgr-reading' }))));
     }
 
     function showPage() {
@@ -330,6 +475,8 @@
                     const me = await api('Me');
                     if (access.key !== key) return;
                     access.allowed = me.allowed && me.configured;
+                    const signIn = takeSignIn();
+                    if (signIn) confirmSignIn(signIn, me.name);
                 } catch {
                     // Plugin désactivé ou serveur injoignable : pas de bouton, nouvel essai au prochain chargement.
                 }
@@ -339,6 +486,7 @@
         if (access.allowed && !document.documentElement.classList.contains('layout-tv')) placeButtons();
     }
 
+    keepSignIn();
     const script = document.getElementById('mangarr-client');
     document.head.append(el('link', { rel: 'stylesheet', href: script.src.replace('client.js', 'client.css') }));
     window.addEventListener('popstate', syncWithHistory);

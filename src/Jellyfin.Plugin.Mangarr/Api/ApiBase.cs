@@ -1,4 +1,5 @@
 using Jellyfin.Plugin.Mangarr.Accounts;
+using Jellyfin.Plugin.Mangarr.Configuration;
 using Jellyfin.Plugin.Mangarr.Mangarr;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Mvc;
@@ -28,6 +29,15 @@ public abstract class ApiBase : ControllerBase, IActionFilter
     }
 
     protected static JsonResult Json(object value) => new(value, MangarrClient.Json);
+
+    // Une clé API Jellyfin n'est rattachée à personne : elle ne peut donc pas agir au nom de quelqu'un.
+    protected JellyfinUser? CurrentUser() =>
+        Guid.TryParse(User.FindFirst("Jellyfin-UserId")?.Value, out var id) ? FindUser(id) : null;
+
+    protected JellyfinUser AllowedUser(PluginConfiguration configuration) =>
+        CurrentUser() is { } user && configuration.IsAllowed(user.Id)
+            ? user
+            : throw new MangarrException(403, "not_allowed", "Tu n'es pas autorisé à utiliser Mangarr.");
 
     protected JellyfinUser? FindUser(Guid id) =>
         id != Guid.Empty && Users.GetUserById(id) is { } user ? new JellyfinUser(user.Id, user.Username) : null;

@@ -33,6 +33,22 @@
                 <button is="emby-button" type="submit" class="raised button-submit block"><span>Enregistrer</span></button>
                 <p id="mangarrError" role="alert" style="color:#f28b82"></p>
             </form>
+
+            <form id="mangarrSignInForm" style="display:none">
+                <h3>4. Se connecter à Mangarr avec Jellyfin</h3>
+                <p id="mangarrSignInState"></p>
+                <div class="inputContainer">
+                    <input is="emby-input" type="url" id="mangarrJellyfinUrl" label="Adresse de Jellyfin" required autocomplete="off" />
+                    <div class="fieldDescription">Celle que tout le monde ouvre dans son navigateur. Le serveur Mangarr doit aussi pouvoir la joindre : localhost ne convient pas.</div>
+                </div>
+                <div class="inputContainer">
+                    <input is="emby-input" type="url" id="mangarrBrowserUrl" label="Adresse de Mangarr dans le navigateur" required autocomplete="off" />
+                    <div class="fieldDescription">La connexion ne marche qu'à partir de cette adresse. Si une adresse publique (Public URL) est réglée dans Mangarr, c'est elle qui est utilisée.</div>
+                </div>
+                <button is="emby-button" type="submit" class="raised"><span id="mangarrSignInOn"></span></button>
+                <button is="emby-button" type="button" id="mangarrSignInOff" class="raised"><span>Désactiver</span></button>
+                <p id="mangarrSignInError" role="alert" style="color:#f28b82"></p>
+            </form>
         </div>
     </div>
     <script type="text/javascript">
@@ -147,6 +163,27 @@
                 find('mangarrUsers').querySelectorAll('[data-user]').forEach(function (box) { box.disabled = find('mangarrAll').checked; });
             }
 
+            function showSignIn() {
+                var signIn = settings.signIn;
+                find('mangarrSignInForm').style.display = settings.url && settings.hasApiKey ? '' : 'none';
+                find('mangarrSignInState').textContent = signIn.enabled
+                    ? 'Activé : la page de connexion de Mangarr propose « Se connecter avec Jellyfin ».'
+                    : 'Ajoute un bouton « Se connecter avec Jellyfin » sur la page de connexion de Mangarr, pour les utilisateurs autorisés plus haut.';
+                find('mangarrJellyfinUrl').value = signIn.jellyfinUrl || ApiClient.serverAddress();
+                find('mangarrBrowserUrl').value = signIn.mangarrUrl || settings.url;
+                find('mangarrSignInOn').textContent = signIn.enabled ? 'Mettre à jour' : 'Activer';
+                find('mangarrSignInOff').style.display = signIn.enabled ? '' : 'none';
+            }
+
+            function setSignIn(enabled) {
+                find('mangarrSignInError').textContent = '';
+                Dashboard.showLoadingMsg();
+                api('SignIn', 'PUT', { enabled: enabled, jellyfinUrl: find('mangarrJellyfinUrl').value.trim(), mangarrUrl: find('mangarrBrowserUrl').value.trim() })
+                    .then(load)
+                    .catch(function (error) { find('mangarrSignInError').textContent = error.message; })
+                    .finally(function () { Dashboard.hideLoadingMsg(); });
+            }
+
             function load() {
                 return api('Settings').then(function (data) {
                     settings = data;
@@ -158,10 +195,16 @@
                     find('mangarrAll').checked = data.allowAllUsers;
                     find('mangarrNoPage').style.display = data.pageAvailable ? 'none' : '';
                     showUsers();
+                    showSignIn();
                     if (data.url && data.hasApiKey) return test();
                 }).catch(function (error) { status(error.message); });
             }
 
+            find('mangarrSignInForm').addEventListener('submit', function (event) {
+                event.preventDefault();
+                setSignIn(true);
+            });
+            find('mangarrSignInOff').addEventListener('click', function () { setSignIn(false); });
             find('mangarrTest').addEventListener('click', test);
             find('mangarrAll').addEventListener('change', toggleUsers);
             find('mangarrForm').addEventListener('submit', function (event) {

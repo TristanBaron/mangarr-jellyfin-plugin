@@ -36,7 +36,21 @@ public sealed class AccountStore
         }
     }
 
+    /// <summary>Secret partagé avec Mangarr pour « Se connecter avec Jellyfin ».</summary>
+    public string? ClientSecret
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return Load().ClientSecret;
+            }
+        }
+    }
+
     public void SetApiKey(string value) => Change(d => d with { ApiKey = value });
+
+    public void SetClientSecret(string value) => Change(d => d with { ClientSecret = value });
 
     public MangarrAccount? Get(Guid userId)
     {
@@ -104,5 +118,5 @@ public sealed class AccountStore
         File.Move(temporary, _path, true);
     }
 
-    private sealed record Data(string? ApiKey, Dictionary<Guid, MangarrAccount> Accounts);
+    private sealed record Data(string? ApiKey, Dictionary<Guid, MangarrAccount> Accounts, string? ClientSecret = null);
 }

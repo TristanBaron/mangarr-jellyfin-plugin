@@ -1,6 +1,7 @@
 using Jellyfin.Plugin.Mangarr.Accounts;
 using Jellyfin.Plugin.Mangarr.Configuration;
 using Jellyfin.Plugin.Mangarr.Mangarr;
+using Jellyfin.Plugin.Mangarr.SignIn;
 using Jellyfin.Plugin.Mangarr.Web;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
@@ -19,6 +20,17 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<MangarrClient>();
         serviceCollection.AddSingleton<AccountService>();
         serviceCollection.AddSingleton<MangaService>();
+        serviceCollection.AddSingleton<ReadingService>();
+        serviceCollection.AddSingleton(services => new SignInService(
+            services.GetRequiredService<Func<PluginConfiguration>>(),
+            services.GetRequiredService<AccountStore>(),
+            services.GetRequiredService<AccountService>(),
+            TimeProvider.System));
+        serviceCollection.AddSingleton(services => new SignInSetup(
+            services.GetRequiredService<MangarrClient>(),
+            services.GetRequiredService<AccountStore>(),
+            services.GetRequiredService<Func<PluginConfiguration>>(),
+            () => Plugin.Instance!.SaveConfiguration()));
         serviceCollection.AddHostedService<WebInjectionService>();
     }
 }

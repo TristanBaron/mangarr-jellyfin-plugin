@@ -32,6 +32,16 @@ public sealed class FakeMangarr : IAsyncDisposable
 
     public int Logins { get; private set; }
 
+    /// <summary>Réglages de connexion externe enregistrés dans Mangarr.</summary>
+    public JsonObject Sso { get; set; } = new() { ["enabled"] = false, ["issuer"] = "" };
+
+    public string PublicUrl { get; set; } = "";
+
+    /// <summary>Message d'erreur quand Mangarr ne joint pas le fournisseur en enregistrant.</summary>
+    public string? SsoRefusal { get; set; }
+
+    public List<(long Id, string User, string Comment)> ReadingKeys { get; } = [];
+
     public sealed record Account(long Id, string Name, string Password, long GroupId);
 
     public static async Task<FakeMangarr> StartAsync()
@@ -63,7 +73,7 @@ public sealed class FakeMangarr : IAsyncDisposable
 
     private async Task HandleAsync(HttpContext c)
     {
-        var body = HttpMethods.IsPost(c.Request.Method) ? await JsonSerializer.DeserializeAsync<JsonObject>(c.Request.Body) : null;
+        var body = HttpMethods.IsPost(c.Request.Method) || HttpMethods.IsPut(c.Request.Method) ? await JsonSerializer.DeserializeAsync<JsonObject>(c.Request.Body) : null;
         Task answer;
         lock (_lock)
         {
@@ -103,7 +113,8 @@ public sealed class FakeMangarr : IAsyncDisposable
             return Error(c, 401, "sign in");
         }
 
-        if (route.Contains("/users", StringComparison.Ordinal) || route.Contains("/groups", StringComparison.Ordinal))
+        if (route.Contains("/users", StringComparison.Ordinal) || route.Contains("/groups", StringComparison.Ordinal)
+            || route.Contains("/settings/", StringComparison.Ordinal))
         {
             return admin ? AdminRoute(c, route, body) : Error(c, 403, "forbidden");
         }
@@ -127,6 +138,21 @@ public sealed class FakeMangarr : IAsyncDisposable
                 return c.Response.WriteAsJsonAsync(new { joined = false, request = View(Requests.Count) });
             case "GET /api/v1/requests":
                 return c.Response.WriteAsJsonAsync(Requests.Select((r, i) => (r, i)).Where(x => x.r.User == user).Select(x => View(x.i + 1)));
+            case "GET /api/v1/reading/status":
+                return c.Response.WriteAsJsonAsync(new { enabled = true, listening = true, publicUrl = "http://nas:25601" });
+            case "GET /api/v1/reading/keys":
+                return c.Response.WriteAsJsonAsync(ReadingKeys.Where(k => k.User == user).Select(k => new { id = k.Id, comment = k.Comment, lastClient = "", createdAt = DateTime.UtcNow }));
+            case "POST /api/v1/reading/keys":
+                ReadingKeys.Add((_next++, user, (string)body!["comment"]!));
+                return c.Response.WriteAsJsonAsync(new { id = ReadingKeys[^1].Id, key = "cle-complete" });
+            case var _ when route.StartsWith("DELETE /api/v1/reading/keys/", StringComparison.Ordinal):
+                if (ReadingKeys.RemoveAll(k => k.User == user && route.EndsWith("/" + k.Id, StringComparison.Ordinal)) == 0)
+                {
+                    return Error(c, 404, "no such key");
+                }
+
+                c.Response.StatusCode = 204;
+                return Task.CompletedTask;
             default:
                 return Error(c, 404, "not found");
         }
@@ -138,6 +164,20 @@ public sealed class FakeMangarr : IAsyncDisposable
     {
         switch (route)
         {
+            case "GET /api/v1/settings/general":
+                return c.Response.WriteAsJsonAsync(new { publicUrl = PublicUrl });
+            case "GET /api/v1/settings/sso":
+                var view = (JsonObject)Sso.DeepClone();
+                view["redirectUrl"] = (PublicUrl.Length > 0 ? PublicUrl : $"http://{c.Request.Host}") + "/api/v1/auth/oidc/callback";
+                return c.Response.WriteAsJsonAsync(view);
+            case "PUT /api/v1/settings/sso":
+                if (SsoRefusal is not null)
+                {
+                    return Error(c, 400, SsoRefusal);
+                }
+
+                Sso = body!;
+                return c.Response.WriteAsJsonAsync(Sso);
             case "GET /api/v1/groups":
                 return c.Response.WriteAsJsonAsync(new object[]
                 {

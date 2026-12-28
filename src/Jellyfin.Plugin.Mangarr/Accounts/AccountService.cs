@@ -31,7 +31,7 @@ public sealed partial class AccountService
         _logger = logger;
     }
 
-    /// <summary>Mangarr refuse les espaces, les deux-points et les barres obliques.</summary>
+    /// <summary>Mangarr refuse les espaces, les deux-points et les barres obliques, et coupe les noms au « @ » à la connexion.</summary>
     public static string ToMangarrName(string name)
     {
         var clean = Forbidden().Replace(name.Trim(), "-").Trim('-');
@@ -118,9 +118,7 @@ public sealed partial class AccountService
             throw new MangarrException(409, "no_account", "Cet utilisateur n'a pas de compte lié.");
         }
 
-        // Le nom est vérifié aussi : après une réinstallation de Mangarr, le même numéro peut désigner quelqu'un d'autre.
-        var existing = (await UsersAsync(ct).ConfigureAwait(false)).Find(u => u.Id == account.MangarrUserId
-            && string.Equals(u.Username, account.Username, StringComparison.OrdinalIgnoreCase));
+        var existing = (await UsersAsync(ct).ConfigureAwait(false)).Find(u => IsSame(u, account));
         if (existing is null)
         {
             _store.Set(user.Id, null);
@@ -131,11 +129,38 @@ public sealed partial class AccountService
         await ResetPasswordAsync(user, existing, ct).ConfigureAwait(false);
     }, ct);
 
-    [GeneratedRegex(@"[\s:/]+")]
+    /// <summary>Compte lié à la personne, créé au besoin, après avoir vérifié auprès de Mangarr qu'il est toujours le sien.</summary>
+    public async Task<MangarrAccount> VerifiedAsync(JellyfinUser user, CancellationToken ct)
+    {
+        MangarrAccount? verified = null;
+        await LockedAsync(user, async () =>
+        {
+            var account = _store.Get(user.Id) ?? await FirstUseAsync(user, ct).ConfigureAwait(false);
+            if (account.State == AccountState.Conflict)
+            {
+                throw ConflictError();
+            }
+
+            if (!(await UsersAsync(ct).ConfigureAwait(false)).Exists(u => IsSame(u, account)))
+            {
+                _store.Set(user.Id, account with { State = AccountState.Broken });
+                throw BrokenError();
+            }
+
+            verified = account;
+        }, ct).ConfigureAwait(false);
+        return verified!;
+    }
+
+    [GeneratedRegex(@"[\s:/@]+")]
     private static partial Regex Forbidden();
 
     private static MangarrUser? Find(List<MangarrUser> users, string name) =>
         users.Find(u => string.Equals(u.Username, name, StringComparison.OrdinalIgnoreCase));
+
+    // Le nom est vérifié aussi : après une réinstallation de Mangarr, le même numéro peut désigner quelqu'un d'autre.
+    private static bool IsSame(MangarrUser user, MangarrAccount account) =>
+        user.Id == account.MangarrUserId && string.Equals(user.Username, account.Username, StringComparison.OrdinalIgnoreCase);
 
     private static string NewPassword() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 

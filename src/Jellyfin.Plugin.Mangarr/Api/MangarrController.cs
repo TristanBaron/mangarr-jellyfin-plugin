@@ -25,19 +25,29 @@ public sealed class CreateRequestInput
     public string? Note { get; set; }
 }
 
+public sealed class CreateKeyInput
+{
+    [JsonPropertyName("name")]
+    [Required]
+    [StringLength(60)]
+    public string Name { get; set; } = string.Empty;
+}
+
 /// <summary>Points d'accès de la page Mangas, réservés aux utilisateurs choisis par l'administrateur.</summary>
 [Authorize]
 [Route("Mangarr")]
 public class MangarrController : ApiBase
 {
     private readonly MangaService _mangas;
+    private readonly ReadingService _reading;
     private readonly AccountStore _store;
     private readonly Func<PluginConfiguration> _configuration;
 
-    public MangarrController(MangaService mangas, AccountStore store, Func<PluginConfiguration> configuration, IUserManager users)
+    public MangarrController(MangaService mangas, ReadingService reading, AccountStore store, Func<PluginConfiguration> configuration, IUserManager users)
         : base(users)
     {
         _mangas = mangas;
+        _reading = reading;
         _store = store;
         _configuration = configuration;
     }
@@ -46,9 +56,11 @@ public class MangarrController : ApiBase
     public ActionResult Me()
     {
         var configuration = _configuration();
+        var user = CurrentUser();
         return Json(new
         {
-            allowed = CurrentUser() is { } user && configuration.IsAllowed(user.Id),
+            name = user?.Name,
+            allowed = user is not null && configuration.IsAllowed(user.Id),
             configured = MangarrClient.TryParseUrl(configuration.MangarrUrl, out _) && configuration.GroupId > 0 && !string.IsNullOrEmpty(_store.ApiKey)
         });
     }
@@ -77,6 +89,22 @@ public class MangarrController : ApiBase
         return NoContent();
     }
 
+    /// <summary>Adresse à donner aux applications de lecture et clés de la personne.</summary>
+    [HttpGet("Reading")]
+    public async Task<ActionResult> Reading(CancellationToken ct) =>
+        Json(await _reading.GetAsync(AllowedUser(), ct).ConfigureAwait(false));
+
+    [HttpPost("ReadingKeys")]
+    public async Task<ActionResult> CreateReadingKey([FromBody, Required] CreateKeyInput input, CancellationToken ct) =>
+        Json(await _reading.CreateKeyAsync(AllowedUser(), input.Name.Trim(), ct).ConfigureAwait(false));
+
+    [HttpDelete("ReadingKeys/{keyId:long}")]
+    public async Task<ActionResult> DeleteReadingKey([FromRoute] long keyId, CancellationToken ct)
+    {
+        await _reading.DeleteKeyAsync(AllowedUser(), keyId, ct).ConfigureAwait(false);
+        return NoContent();
+    }
+
     [AllowAnonymous]
     [HttpGet("client.js")]
     public ActionResult ClientScript() => Resource("client.js", "text/javascript; charset=utf-8");
@@ -92,12 +120,5 @@ public class MangarrController : ApiBase
         return File(typeof(Plugin).Assembly.GetManifestResourceStream($"{typeof(Plugin).Namespace}.Web.{name}")!, type);
     }
 
-    // Une clé API Jellyfin n'est rattachée à personne : elle ne peut donc pas faire de demande.
-    private JellyfinUser? CurrentUser() =>
-        Guid.TryParse(User.FindFirst("Jellyfin-UserId")?.Value, out var id) ? FindUser(id) : null;
-
-    private JellyfinUser AllowedUser() =>
-        CurrentUser() is { } user && _configuration().IsAllowed(user.Id)
-            ? user
-            : throw new MangarrException(403, "not_allowed", "Tu n'es pas autorisé à demander des mangas.");
+    private JellyfinUser AllowedUser() => AllowedUser(_configuration());
 }
