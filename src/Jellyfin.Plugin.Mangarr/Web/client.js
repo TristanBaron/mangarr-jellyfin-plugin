@@ -176,8 +176,8 @@
                 el('div', { class: 'cardScalable' },
                     el('div', { class: 'cardPadder cardPadder-overflowPortrait' }),
                     image),
-                el('div', { class: 'cardText cardText-first', title: manga.title, onclick: open }, title),
-                el('div', { class: 'cardText cardText-secondary' }, el('bdi', {}, cardDetails(manga) || '\u00a0'))));
+                el('div', { class: 'cardText cardTextCentered cardText-first', title: manga.title, onclick: open }, title),
+                el('div', { class: 'cardText cardTextCentered cardText-secondary' }, el('bdi', {}, cardDetails(manga) || '\u00a0'))));
         return card;
     }
 

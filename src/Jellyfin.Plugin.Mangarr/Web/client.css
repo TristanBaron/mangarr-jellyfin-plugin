@@ -155,7 +155,6 @@
 .mgr-native-results > .mgr-message { margin: .5rem 0; padding-inline: max(env(safe-area-inset-left), 3.3%); }
 .mgr-native-card { cursor: pointer; }
 .cardText > .mgr-native-link { margin: 0 !important; padding: 0 !important; color: inherit; text-decoration: none; }
-.mgr-native-card .cardText { text-align: left; }
 .mgr-native-card .cardText-secondary { min-height: 24px; }
 .mgr-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .mgr-poster .mgr-badge { position: absolute; left: .4rem; bottom: .4rem; max-width: calc(100% - .8rem); box-sizing: border-box; white-space: normal; text-align: left; }
