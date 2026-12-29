@@ -110,6 +110,27 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         Assert.Equal(completed ? new ReadState(true, 0) : new ReadState(false, last), _library.States[(Tom.Id, One.Id)]);
     }
 
+    [Theory]
+    [InlineData(true, 7, 9, 10)] // deux pages côte à côte : la dernière vue n'avance que d'une page
+    [InlineData(true, 7, 9, 10, 9, 10)] // retour en arrière, puis de nouveau la fin
+    [InlineData(false, 8, 9, 10)] // une seule page affichée
+    [InlineData(false, 5, 7, 8, 9, 10)] // passage à une seule page affichée
+    public async Task LaFinDUnChapitreImpairLeTermineAussiEnDoublePage(bool completed, params int[] turned)
+    {
+        _fake.Pages = 11;
+
+        foreach (var page in turned)
+        {
+            _sync.OnPage(Tom, One, page);
+            _sync.OnPage(Tom, One, page); // signe régulier du lecteur
+        }
+
+        _sync.OnClosed(Tom, One);
+        await _sync.RunAsync(default);
+
+        Assert.Equal(completed, _fake.Reads[("tom", 1)].Completed);
+    }
+
     [Fact]
     public async Task UnChapitreDUneSeulePageEstTermineALaFermeture()
     {

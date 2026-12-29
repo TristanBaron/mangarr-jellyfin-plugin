@@ -97,8 +97,7 @@ public sealed class ReadingSync
         {
             var key = (user.Id, book.Id);
             var before = _open.GetValueOrDefault(key);
-            var pair = before is null ? false : before.Page == page ? before.Pair : (page - before.Page) % 2 == 0;
-            _open[key] = new Opened(page, _time.GetUtcNow(), pair);
+            _open[key] = Turn(before, page) with { At = _time.GetUtcNow() };
 
             // Ouvrir un chapitre sans tourner de page ne dit rien, et ne doit pas faire perdre la page enregistrée.
             var turned = page > 1 || before is { Page: > 1 };
@@ -110,6 +109,26 @@ public sealed class ReadingSync
             var waiting = _local.GetValueOrDefault(key);
             _local[key] = new LocalChange(user, book, turned ? page : waiting?.Page, turned ? null : waiting?.Read, _time.GetUtcNow(), Tries: turned ? 0 : waiting?.Tries ?? 0);
         }
+    }
+
+    /// <summary>
+    /// Avec deux pages côte à côte, le lecteur avance de deux en deux. Seule la dernière vue d'un chapitre impair n'avance que d'une page :
+    /// un premier pas d'une page est donc accepté, avec ses allers-retours, mais pas un second.
+    /// </summary>
+    private static Opened Turn(Opened? before, int page)
+    {
+        if (before is null || before.Page == page)
+        {
+            return before ?? new Opened(page, default, false);
+        }
+
+        if ((page - before.Page) % 2 == 0)
+        {
+            return new Opened(page, default, true);
+        }
+
+        var last = Math.Max(page, before.Page);
+        return new Opened(page, default, before.Pair && last - Math.Min(page, before.Page) == 1 && (before.Last ?? last) == last, last);
     }
 
     /// <summary>Le lecteur s'est fermé. Jellyfin vient d'oublier la page, et parfois de marquer le chapitre « lu » : il faut rétablir l'état.</summary>
@@ -586,7 +605,8 @@ public sealed class ReadingSync
     private static string ChapterPath(long chapter) => "api/v1/read/chapters/" + chapter.ToString(CultureInfo.InvariantCulture);
 
     /// <param name="Pair">Les pages défilent deux par deux : le lecteur en affiche deux côte à côte.</param>
-    private sealed record Opened(int Page, DateTimeOffset At, bool Pair);
+    /// <param name="Last">Dernière vue, atteinte par un pas d'une seule page.</param>
+    private sealed record Opened(int Page, DateTimeOffset At, bool Pair, int? Last = null);
 
     /// <param name="Page">Page à envoyer.</param>
     /// <param name="Read">Choix de la personne : lu ou non lu.</param>
