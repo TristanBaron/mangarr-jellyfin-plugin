@@ -58,6 +58,9 @@ public sealed class FakeMangarr : IAsyncDisposable
     /// <summary>Chapitre dont l'archive est abîmée : ses pages ne se chargent jamais.</summary>
     public long DamagedChapter { get; set; }
 
+    /// <summary>Ajouté aux numéros des chapitres de la série 42, comme quand elle est supprimée puis rajoutée.</summary>
+    public long Renumbered { get; set; }
+
     /// <summary>Comptes désactivés dans Mangarr.</summary>
     public HashSet<string> Disabled { get; } = [];
 
@@ -191,11 +194,11 @@ public sealed class FakeMangarr : IAsyncDisposable
             {
                 "GET /api/v1/series" => c.Response.WriteAsync("""[{"id":42,"path":"Titre","editions":[{"id":42},{"id":43}]},{"id":50,"path":"Ailleurs"}]"""),
                 "GET /api/v1/series/43" => c.Response.WriteAsync("""{"id":43,"path":"fr/Titre"}"""),
-                "GET /api/v1/series/42/chapters" => c.Response.WriteAsJsonAsync(new[] { 1L, 2, 3, 4 }.Select(id => new
+                "GET /api/v1/series/42/chapters" => c.Response.WriteAsJsonAsync(new[] { 1L, 2, 3, 4 }.Select(number => (number, id: number + Renumbered)).Select(chapter => new
                 {
-                    id,
-                    file = id == 4 ? null : new { relativePath = $"Titre - {id}.cbz", pageCount = 10 },
-                    readBy = Reads.Where(r => r.Key.Chapter == id).Select(r => new { userId = Users.Find(u => u.Name == r.Key.User)!.Id, completed = r.Value.Completed, page = r.Value.Page })
+                    chapter.id,
+                    file = chapter.number == 4 ? null : new { relativePath = $"Titre - {chapter.number}.cbz", pageCount = 10 },
+                    readBy = Reads.Where(r => r.Key.Chapter == chapter.id).Select(r => new { userId = Users.Find(u => u.Name == r.Key.User)!.Id, completed = r.Value.Completed, page = r.Value.Page })
                 })),
                 _ => c.Response.WriteAsync("[]")
             };
@@ -260,6 +263,11 @@ public sealed class FakeMangarr : IAsyncDisposable
                 var parts = c.Request.Path.Value!.Split('/');
                 var key = (user, long.Parse(parts[5]));
                 ReadCalls.Add($"{route} {body?.ToJsonString()}".TrimEnd());
+                if (key.Item2 <= Renumbered)
+                {
+                    return Error(c, 404, "chapter not found");
+                }
+
                 if (key.Item2 == DamagedChapter)
                 {
                     return Error(c, 502, "zip: not a valid zip file");

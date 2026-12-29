@@ -135,6 +135,7 @@ public sealed class ChapterIndex
         }
 
         _loaded.Clear();
+        _seriesLoaded = DateTimeOffset.MinValue;
     }
 
     private async Task<List<ChapterDetails>> LoadAsync(SeriesFolder series, CancellationToken ct)

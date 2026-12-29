@@ -312,6 +312,16 @@ public sealed class ReadingSync
             if (e.Status == 404)
             {
                 _index.Forget(change.Book);
+                if (!change.Renumbered)
+                {
+                    // Une série supprimée puis rajoutée garde ses fichiers, mais ses chapitres changent de numéro.
+                    lock (_lock)
+                    {
+                        _local.TryAdd((change.User.Id, change.Book.Id), change with { Due = _time.GetUtcNow(), Renumbered = true });
+                    }
+
+                    return;
+                }
             }
 
             _logger.LogWarning(e, "La lecture de {User} n'a pas pu être envoyée à Mangarr", change.User.Name);
@@ -551,7 +561,8 @@ public sealed class ReadingSync
     /// <param name="Read">Choix de la personne : lu ou non lu.</param>
     /// <param name="Closed">Le lecteur est fermé, sur cette page (0 si elle est inconnue).</param>
     /// <param name="Tries">Nombre d'envois refusés.</param>
-    private sealed record LocalChange(JellyfinUser User, LocalBook Book, int? Page, bool? Read, DateTimeOffset Due, int? Closed = null, int Tries = 0);
+    /// <param name="Renumbered">Déjà renvoyé une fois après un chapitre introuvable.</param>
+    private sealed record LocalChange(JellyfinUser User, LocalBook Book, int? Page, bool? Read, DateTimeOffset Due, int? Closed = null, int Tries = 0, bool Renumbered = false);
 
     private sealed record RemoteChange(HashSet<long> Chapters, DateTimeOffset Due);
 }

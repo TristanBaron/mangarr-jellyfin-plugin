@@ -448,6 +448,20 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         Assert.Equal(new ReadState(false, 7), _library.States[(Tom.Id, One.Id)]);
     }
 
+    [Fact]
+    public async Task UnChapitreRenumeroteRecoitQuandMemeLeChangement()
+    {
+        _sync.OnPage(Tom, One, 3);
+        await _sync.RunAsync(default);
+        _fake.Renumbered = 100;
+
+        _sync.OnMarked(Tom, One, true);
+        await _sync.RunAsync(default);
+        await LaterAsync(1);
+
+        Assert.True(_fake.Reads[("tom", 101)].Completed);
+    }
+
     /// <summary>Lie un compte déjà utilisé, dont Mangarr connaît la lecture.</summary>
     private async Task LinkAsync(JellyfinUser user)
     {
