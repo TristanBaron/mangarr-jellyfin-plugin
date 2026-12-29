@@ -44,7 +44,7 @@ Pour valider automatiquement les demandes de quelqu'un, place son compte dans un
 
 Dans **Tableau de bord → Mangarr**, partie 4, choisis les rangées à afficher et leur place : mangas populaires, recommandés ou mis à jour récemment. Elles fonctionnent avec l'accueil d'origine, KefinTweaks et Home Screen Sections.
 
-- Les mangas populaires viennent des sources de Mangarr, sans fiche complète. Un clic lance donc la recherche de leur titre dans la page Mangas.
+- Les mangas populaires viennent des sources de Mangarr, sans fiche complète. Au clic, le plugin retrouve la fiche par le titre exact et l'ouvre ; si plusieurs mangas ou aucun ne correspondent, il ouvre la recherche.
 - Les couvertures passent par Jellyfin : Mangarr n'a pas besoin d'être joignable depuis l'extérieur.
 - Afficher l'accueil avec une rangée active compte comme une première utilisation et crée le compte Mangarr de la personne.
 
