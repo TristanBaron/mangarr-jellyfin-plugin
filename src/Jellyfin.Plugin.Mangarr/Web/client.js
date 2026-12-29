@@ -976,7 +976,10 @@
 
     // --- Accès à la page --------------------------------------------------
 
-    function headerButton(className) {
+    /** Reprend les classes du bouton voisin : le thème l'habille alors comme ceux de Jellyfin. */
+    function headerButton(group) {
+        const neighbour = [...group.children].find(c => c.classList.contains('MuiIconButton-root'));
+        const className = neighbour ? [...neighbour.classList].filter(c => !c.startsWith('Mui-')).join(' ') : 'mgr-modern';
         return el('button', { type: 'button', class: `mgr-open-button ${className}`, title: 'Mangas', 'aria-label': 'Mangas', onclick: () => openPage() }, icon('menu_book'));
     }
 
@@ -999,7 +1002,8 @@
      * et le groupe de Jellyfin Enhanced vient ensuite.
      */
     function placeMenu() {
-        const drawer = document.querySelector('.mainDrawer-scrollContainer');
+        // La disposition moderne garde l'ancien menu dans la page, mais rien ne permet de l'ouvrir.
+        const drawer = document.querySelector('.MuiAppBar-root') ? null : document.querySelector('.mainDrawer-scrollContainer');
         const modern = document.body.classList.contains('dashboardDocument') ? null : document.querySelector('.MuiDrawer-paper');
         const previous = modern ? modern.querySelector('ul') : drawer?.querySelector('.customMenuOptions');
         if (!previous) return false;
@@ -1017,7 +1021,7 @@
         for (const toolbar of document.querySelectorAll('.MuiAppBar-root .MuiToolbar-root')) {
             // Le groupe de boutons (lecture, recherche) précède le menu de l'utilisateur.
             const group = [...toolbar.children].reverse().find(c => getComputedStyle(c).justifyContent === 'flex-end');
-            if (group && !group.querySelector('.mgr-open-button')) group.prepend(headerButton('mgr-modern'));
+            if (group && !group.querySelector('.mgr-open-button')) group.prepend(headerButton(group));
         }
     }
 

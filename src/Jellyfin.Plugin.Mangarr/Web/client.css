@@ -68,7 +68,7 @@
 }
 
 .mgr-icon:hover, .mgr-modern:hover { background: rgba(128, 128, 128, .2); }
-.mgr-icon .material-icons, .mgr-modern .material-icons { font-size: 1.5rem; }
+.mgr-icon .material-icons, .mgr-open-button .material-icons { font-size: 1.5rem; }
 
 .mgr-main {
     max-width: 1500px;
