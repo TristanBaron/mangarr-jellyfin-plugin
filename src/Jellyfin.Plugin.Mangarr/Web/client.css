@@ -106,7 +106,8 @@
 .mgr-button:disabled { opacity: .6; cursor: default; }
 .mgr-message { margin: 1.25rem 0; color: var(--mgr-muted); }
 .mgr-main .mgr-message { text-align: center; }
-.mgr-error { color: var(--jf-palette-error-main, #f28b82); }
+/* Le rouge des thèmes, seul, se lit mal sur beaucoup de fonds : on le rapproche de la couleur du texte. */
+.mgr-error { color: color-mix(in srgb, var(--jf-palette-error-main, #c62828) 50%, var(--jf-palette-text-primary, #fff)); }
 
 .mgr-grid {
     display: grid;

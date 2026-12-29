@@ -67,7 +67,7 @@
                 <div class="fieldDescription">Pour les utilisateurs autorisés : la page et les chapitres lus restent les mêmes dans Jellyfin et dans les applications reliées à Mangarr. Jellyfin doit afficher les fichiers rangés par Mangarr. À l'activation, l'état connu de Mangarr remplace celui de Jellyfin pour ces mangas.</div>
 
                 <button is="emby-button" type="submit" class="raised button-submit block"><span>Enregistrer</span></button>
-                <p id="mangarrError" role="alert" style="color:#f28b82"></p>
+                <p id="mangarrError" role="alert" style="color:color-mix(in srgb, var(--jf-palette-error-main, #c62828) 50%, var(--jf-palette-text-primary, #fff))"></p>
             </form>
 
             <form id="mangarrSignInForm" style="display:none">
@@ -83,7 +83,7 @@
                 </div>
                 <button is="emby-button" type="submit" class="raised"><span id="mangarrSignInOn"></span></button>
                 <button is="emby-button" type="button" id="mangarrSignInOff" class="raised"><span>Désactiver</span></button>
-                <p id="mangarrSignInError" role="alert" style="color:#f28b82"></p>
+                <p id="mangarrSignInError" role="alert" style="color:color-mix(in srgb, var(--jf-palette-error-main, #c62828) 50%, var(--jf-palette-text-primary, #fff))"></p>
             </form>
         </div>
     </div>
