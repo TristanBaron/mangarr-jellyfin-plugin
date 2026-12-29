@@ -94,6 +94,11 @@ public class MangarrController : ApiBase
     public async Task<ActionResult> Discover(CancellationToken ct) =>
         Json(await _discover.GetAsync(AllowedUser(), _configuration().HomeShelves, ct).ConfigureAwait(false));
 
+    /// <summary>Fiche à demander pour un manga populaire, ou rien s'il faut passer par la recherche.</summary>
+    [HttpGet("Discover/Match")]
+    public async Task<ActionResult> Match([FromQuery, Required, StringLength(200, MinimumLength = 1)] string title, CancellationToken ct) =>
+        Json(new { manga = await _mangas.FindAsync(AllowedUser(), title, ct).ConfigureAwait(false) });
+
     [HttpGet("Discover/Cover/{seriesId:long}")]
     public async Task<ActionResult> Cover([FromRoute] long seriesId, CancellationToken ct) =>
         Image(await _discover.SeriesCoverAsync(AllowedUser(), seriesId, ct).ConfigureAwait(false));

@@ -113,6 +113,34 @@ public sealed class ProgressTests : IAsyncLifetime
         Assert.Empty(_fake.QueueCalls);
     }
 
+    [Theory]
+    [InlineData("available", 6, true)]
+    [InlineData("available", 0, false)]
+    [InlineData("approved", 6, false)]
+    public async Task UneSerieIncompleteEstPartiellementDisponible(string status, int missing, bool expected)
+    {
+        _fake.Permissions.Remove("activity.view"); // la mention ne dépend pas du droit de voir la file
+        _fake.RequestStatus = status;
+        _fake.MissingChapters = missing;
+
+        Assert.Equal(expected, (await RequestAsync()).Partial);
+    }
+
+    [Fact]
+    public async Task LaMentionPartielleDisparaitALaFinDuTelechargement()
+    {
+        Assert.True((await RequestAsync()).Partial);
+        Assert.True((await RequestAsync()).Partial);
+        Assert.Equal(1, _fake.SeriesCalls); // au repos, la série n'est pas relue à chaque fois
+
+        _fake.Queue = [Job(5, "downloading")];
+        Assert.True((await RequestAsync()).Partial);
+
+        _fake.Queue = [];
+        _fake.MissingChapters = 0;
+        Assert.False((await RequestAsync()).Partial);
+    }
+
     private static JsonObject Job(int chapter, string status, long series = 42, int pages = 0, int live = 0) => new()
     {
         ["seriesId"] = series,
@@ -123,5 +151,7 @@ public sealed class ProgressTests : IAsyncLifetime
         ["live"] = live > 0 ? new JsonObject { ["done"] = live, ["total"] = pages } : null
     };
 
-    private async Task<DownloadProgress?> ProgressAsync() => Assert.Single(await _mangas.RequestsAsync(Tom, default)).Progress;
+    private async Task<RequestView> RequestAsync() => Assert.Single(await _mangas.RequestsAsync(Tom, default));
+
+    private async Task<DownloadProgress?> ProgressAsync() => (await RequestAsync()).Progress;
 }

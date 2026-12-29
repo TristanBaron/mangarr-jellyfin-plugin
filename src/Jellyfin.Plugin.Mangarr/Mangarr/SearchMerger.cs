@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Jellyfin.Plugin.Mangarr.Mangarr;
 
 public sealed record MangaResult(
@@ -21,7 +23,55 @@ public sealed record MangaResult(
 public static class SearchMerger
 {
     /// <param name="candidates">Résultats dans l'ordre de priorité des fournisseurs.</param>
-    public static List<MangaResult> Merge(IEnumerable<LookupCandidate> candidates)
+    public static List<MangaResult> Merge(IEnumerable<LookupCandidate> candidates) => GroupByWork(candidates).ConvertAll(ToResult);
+
+    /// <summary>
+    /// Fiche d'un titre venu d'une source, qui ne donne pas d'identifiant. Seul un titre identique compte,
+    /// et rien n'est renvoyé quand plusieurs œuvres le portent : c'est alors à la personne de choisir.
+    /// </summary>
+    public static MangaResult? Find(IEnumerable<LookupCandidate> candidates, string title)
+    {
+        var wanted = TitleKey(title);
+        var matches = wanted.Length == 0 ? [] : GroupByWork(candidates).FindAll(g => g.Items.Exists(i => HasTitle(i, wanted, true)));
+
+        // Une histoire courte porte souvent le nom de la série qu'elle a lancée ; les sources proposent la série.
+        Prefer(g => !g.Items.Exists(i => i.Format?.Contains("shot", StringComparison.OrdinalIgnoreCase) == true));
+        if (!AreSameWork(matches))
+        {
+            Prefer(g => g.Items.Exists(i => HasTitle(i, wanted, false)));
+        }
+
+        return matches.Count == 0 || !AreSameWork(matches)
+            ? null
+            : ToResult(new Group(matches.SelectMany(g => g.Items).ToList(), []));
+
+        void Prefer(Predicate<Group> condition)
+        {
+            if (matches.Exists(condition))
+            {
+                matches = matches.FindAll(condition);
+            }
+        }
+    }
+
+    private static bool HasTitle(LookupCandidate candidate, string key, bool others) =>
+        TitleKey(candidate.Title) == key || (others && candidate.AltTitles?.Exists(t => TitleKey(t) == key) == true);
+
+    /// <summary>Des fiches de fournisseurs différents, parues la même année à un an près, décrivent la même œuvre.</summary>
+    private static bool AreSameWork(List<Group> groups)
+    {
+        var items = groups.SelectMany(g => g.Items).ToList();
+        return groups.Count < 2
+            || (items.DistinctBy(i => i.ModuleId).Count() == items.Count
+                && groups.TrueForAll(g => g.Items[0].Year > 0)
+                && groups.Max(g => g.Items[0].Year) - groups.Min(g => g.Items[0].Year) <= 1);
+    }
+
+    /// <summary>Lettres et chiffres seulement, sans casse ni accents : « Kaiju No.8 » et « Kaijū No. 8 » se valent.</summary>
+    private static string TitleKey(string title) => string.Concat(title.Normalize(NormalizationForm.FormKD)
+        .Where(char.IsLetterOrDigit)).ToUpperInvariant();
+
+    private static List<Group> GroupByWork(IEnumerable<LookupCandidate> candidates)
     {
         var groups = new List<Group>();
         var order = new Dictionary<LookupCandidate, int>(ReferenceEqualityComparer.Instance);
@@ -77,7 +127,7 @@ public static class SearchMerger
             }
         }
 
-        return groups.ConvertAll(ToResult);
+        return groups;
     }
 
     internal static string? SafeUrl(string? value) =>

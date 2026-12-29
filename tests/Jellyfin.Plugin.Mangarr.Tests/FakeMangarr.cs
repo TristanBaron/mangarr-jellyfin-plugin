@@ -55,6 +55,10 @@ public sealed class FakeMangarr : IAsyncDisposable
 
     public bool Down { get; set; }
 
+    public int MissingChapters { get; set; } = 6;
+
+    public int SeriesCalls { get; private set; }
+
     /// <summary>Corps des recherches dans les sources et des ajouts de séries.</summary>
     public List<JsonObject> SourceCalls { get; } = [];
 
@@ -224,7 +228,8 @@ public sealed class FakeMangarr : IAsyncDisposable
                     ["state"] = new JsonObject { ["paused"] = QueuePaused, ["quiet"] = new JsonObject() }
                 }.ToJsonString());
             case "GET /api/v1/series/42":
-                return c.Response.WriteAsJsonAsync(new { id = 42, stats = new { chapterCount = 12, monitoredCount = 10, fileCount = 4, missingCount = 6 } });
+                SeriesCalls++;
+                return c.Response.WriteAsJsonAsync(new { id = 42, stats = new { chapterCount = 12, monitoredCount = 10, fileCount = 4, missingCount = MissingChapters } });
             case var _ when route.Contains("/read/chapters/", StringComparison.Ordinal):
                 var parts = c.Request.Path.Value!.Split('/');
                 var key = (user, long.Parse(parts[5]));

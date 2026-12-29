@@ -174,7 +174,9 @@
 }
 
 .mgr-meta { margin: 0; color: var(--mgr-muted); font-size: .875rem; }
-.mgr-meta a { color: var(--mgr-accent); }
+.mgr-meta a, .mgr-link { color: var(--mgr-accent); }
+.mgr-link { min-height: 32px; padding: 0; border: 0; background: none; font: inherit; text-decoration: underline; cursor: pointer; }
+.mgr-other { margin-top: 1rem; }
 
 .mgr-badge {
     width: fit-content;
@@ -188,6 +190,7 @@
 
 .mgr-available { background: #1f6b3a; }
 .mgr-approved { background: #1c5d8c; }
+.mgr-partial { background: #855400; }
 .mgr-declined { background: #8c2f2f; }
 
 .mgr-dialog {

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Jellyfin.Plugin.Mangarr.Accounts;
 using Microsoft.Extensions.Logging;
@@ -16,6 +17,10 @@ public sealed class ProgressService
     private const int PageSize = 500;
     private const int MaxPages = 10;
 
+    /// <summary>Les demandes sont relues toutes les quelques secondes : une série au repos n'est pas redemandée à chaque fois.</summary>
+    private static readonly TimeSpan StatsLifetime = TimeSpan.FromMinutes(1);
+
+    private readonly ConcurrentDictionary<(Guid User, long Series), (DateTime Read, bool Partial)> _known = new();
     private readonly AccountService _accounts;
     private readonly ILogger<ProgressService> _logger;
 
@@ -38,13 +43,8 @@ public sealed class ProgressService
             var (jobs, paused) = await QueueAsync(user, ct).ConfigureAwait(false);
             var results = await Task.WhenAll(jobs.Where(j => !j.IsUpgrade && series.Contains(j.SeriesId)).GroupBy(j => j.SeriesId).Select(async group =>
             {
-                var details = await _accounts.CallAsync<SeriesDetails>(
-                    user,
-                    HttpMethod.Get,
-                    "api/v1/series/" + group.Key.ToString(CultureInfo.InvariantCulture),
-                    null,
-                    ct).ConfigureAwait(false);
-                return (group.Key, Progress: Summarize([.. group], details.Stats ?? new SeriesStats(0, 0), paused));
+                var stats = await StatsAsync(user, group.Key, ct).ConfigureAwait(false);
+                return (group.Key, Progress: Summarize([.. group], stats, paused));
             })).ConfigureAwait(false);
             return results.ToDictionary(r => r.Key, r => r.Progress);
         }
@@ -54,6 +54,58 @@ public sealed class ProgressService
             return new Dictionary<long, DownloadProgress>();
         }
     }
+
+    /// <summary>
+    /// Séries auxquelles il manque des chapitres : Mangarr annonce une demande disponible dès le premier chapitre.
+    /// </summary>
+    /// <param name="progress">Séries en téléchargement, dont l'avancement vient d'être lu.</param>
+    public async Task<IReadOnlySet<long>> PartialAsync(JellyfinUser user, IReadOnlySet<long> series, IReadOnlyDictionary<long, DownloadProgress> progress, CancellationToken ct)
+    {
+        var partial = new ConcurrentBag<long>();
+        await Parallel.ForEachAsync(series, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (id, token) =>
+        {
+            if (await IsPartialAsync(user, id, progress.GetValueOrDefault(id), token).ConfigureAwait(false))
+            {
+                partial.Add(id);
+            }
+        }).ConfigureAwait(false);
+        return partial.ToHashSet();
+    }
+
+    private async Task<bool> IsPartialAsync(JellyfinUser user, long series, DownloadProgress? progress, CancellationToken ct)
+    {
+        var key = (user.Id, series);
+        if (progress is not null)
+        {
+            _known.TryRemove(key, out _); // à relire dès la fin du téléchargement
+            return progress.Done < progress.Total;
+        }
+
+        if (_known.TryGetValue(key, out var known) && DateTime.UtcNow - known.Read < StatsLifetime)
+        {
+            return known.Partial;
+        }
+
+        try
+        {
+            var partial = (await StatsAsync(user, series, ct).ConfigureAwait(false)).MissingCount > 0;
+            _known[key] = (DateTime.UtcNow, partial);
+            return partial;
+        }
+        catch (MangarrException e)
+        {
+            _logger.LogWarning(e, "Les chapitres de la série {Series} sont indisponibles", series);
+            return false;
+        }
+    }
+
+    private async Task<SeriesStats> StatsAsync(JellyfinUser user, long series, CancellationToken ct) =>
+        (await _accounts.CallAsync<SeriesDetails>(
+            user,
+            HttpMethod.Get,
+            "api/v1/series/" + series.ToString(CultureInfo.InvariantCulture),
+            null,
+            ct).ConfigureAwait(false)).Stats ?? new SeriesStats(0, 0);
 
     private static DownloadProgress Summarize(List<QueueJob> jobs, SeriesStats stats, bool paused)
     {

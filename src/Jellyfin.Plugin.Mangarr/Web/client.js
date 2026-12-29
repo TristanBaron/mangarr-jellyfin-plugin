@@ -184,8 +184,7 @@
 
     /** Même structure que les affiches de Jellyfin et de Seerr : le thème s'applique donc de la même façon. */
     function nativeCard(manga) {
-        // Un titre venu d'une source n'a pas encore de fiche : on la cherche par son titre, comme le fait Mangarr.
-        const open = () => (manga.local === false ? openPage(manga.title) : openDetails(manga, card, nativeCard));
+        const open = () => (manga.local === false ? openPopular(manga, card) : openDetails(manga, card, nativeCard));
         const image = el('div', { class: 'cardImageContainer coveredImage cardContent focusable mgr-poster', tabindex: 0, role: 'button', 'aria-label': manga.title, onclick: open },
             el('span', { class: 'cardImageIcon material-icons menu_book', 'aria-hidden': 'true' }),
             coverImage(manga),
@@ -342,7 +341,40 @@
 
     // --- Fiche et demande -------------------------------------------------
 
-    function openDetails(manga, card, buildCard = resultCard) {
+    /**
+     * Une source ne donne que le titre d'un manga populaire. Le serveur retrouve sa fiche quand un seul manga porte
+     * exactement ce titre ; sinon, on laisse la personne choisir dans la recherche.
+     */
+    async function openPopular(manga, card) {
+        const dialog = el('dialog', { class: 'mgr-dialog', 'aria-label': manga.title },
+            el('button', { type: 'button', class: 'mgr-icon mgr-dialog-close', 'aria-label': 'Fermer', onclick: () => dialog.close() }, icon('close')),
+            el('div', { class: 'mgr-details' },
+                cover(manga),
+                el('div', { class: 'mgr-details-text' }, el('h2', {}, manga.title), message('Recherche de la fiche…'))));
+        dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+        dialog.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
+        dialog.addEventListener('close', () => dialog.remove());
+        document.body.append(dialog);
+        dialog.showModal();
+        let found = null;
+        try {
+            found = (await api(`Discover/Match?title=${encodeURIComponent(manga.title)}`)).manga;
+        } catch {
+            // La page de recherche affichera la cause de la panne.
+        }
+        if (!dialog.open) return; // fermée pendant l'attente
+        dialog.close();
+        if (!found) {
+            openPage(manga.title);
+            return;
+        }
+        found.inLibrary ||= manga.inLibrary;
+        if (!found.coverUrl) found.cover = manga.cover;
+        openDetails(found, card, ({ inLibrary, requestStatus, requestedByMe }) => nativeCard({ ...manga, inLibrary, requestStatus, requestedByMe }), manga.title);
+    }
+
+    /** @param query Titre à chercher si la fiche, trouvée automatiquement, n'est pas la bonne. */
+    function openDetails(manga, card, buildCard = resultCard, query = null) {
         const dialog = el('dialog', { class: 'mgr-dialog', 'aria-label': manga.title });
         const close = () => dialog.close();
         const actions = el('div', { class: 'mgr-actions' });
@@ -390,7 +422,9 @@
                     el('p', { class: 'mgr-description' }, plainText(manga.description) || 'Pas de description.'),
                     manga.local ? null : el('p', { class: 'mgr-meta' }, `Trouvé sur ${manga.providers.join(', ')}. `,
                         manga.url ? el('a', { href: manga.url, target: '_blank', rel: 'noopener noreferrer' }, 'Voir la fiche') : null),
-                    actions)));
+                    actions,
+                    query ? el('p', { class: 'mgr-meta mgr-other' }, 'Ce n\'est pas le bon manga ? ',
+                        el('button', { type: 'button', class: 'mgr-link', onclick: () => { close(); openPage(query); } }, 'Voir les autres résultats')) : null)));
         dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
         dialog.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
         dialog.addEventListener('close', () => { dialog.remove(); (card.querySelector('.focusable') || card).focus(); });
@@ -593,7 +627,7 @@
                 el('strong', {}, request.title),
                 el('span', { class: 'mgr-meta' }, `Demandé le ${date}`),
                 requestReason(request) ? el('span', { class: 'mgr-meta' }, requestReason(request)) : null,
-                el('span', { class: `mgr-badge mgr-${request.status}` }, request.canConfirm ? 'À confirmer' : STATUS[request.status] || request.status),
+                el('span', { class: `mgr-badge mgr-${request.partial ? 'partial' : request.status}` }, request.canConfirm ? 'À confirmer' : request.partial ? 'Partiellement disponible' : STATUS[request.status] || request.status),
                 download.box),
             request.canConfirm ? el('button', { type: 'button', class: 'mgr-button mgr-primary', onclick: () => openConfirmation(request) }, 'Choisir la série') : null,
             request.status === 'pending' ? withdraw : null);
@@ -607,7 +641,7 @@
     /** Suit de près un téléchargement en cours, et de plus loin une demande qui peut encore avancer. */
     function followRequests(requests) {
         const delay = requests.some(request => request.progress && request.progress.state !== 'failed') ? 5000
-            : requests.some(request => request.status === 'pending' || request.status === 'approved') ? 20000 : 0;
+            : requests.some(request => request.partial || request.status === 'pending' || request.status === 'approved') ? 20000 : 0;
         if (delay) requestsTimer = setTimeout(() => loadRequests(true), delay);
     }
 
