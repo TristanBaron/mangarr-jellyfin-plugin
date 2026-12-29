@@ -3,12 +3,21 @@ using MediaBrowser.Model.Plugins;
 
 namespace Jellyfin.Plugin.Mangarr.Configuration;
 
+public class HomeShelfOrder
+{
+    public string Shelf { get; set; } = string.Empty;
+
+    public int Order { get; set; }
+}
+
 /// <summary>
 /// Réglages non sensibles. La clé API et les mots de passe techniques sont dans
 /// <see cref="Accounts.AccountStore"/>, hors de portée de l'API de configuration de Jellyfin.
 /// </summary>
 public class PluginConfiguration : BasePluginConfiguration
 {
+    public const int MaxOrder = 1_000_000;
+
     /// <summary>Adresse de Mangarr vue depuis le serveur Jellyfin.</summary>
     public string MangarrUrl { get; set; } = string.Empty;
 
@@ -36,10 +45,15 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>Rangées de Discover affichées sur l'accueil de Jellyfin.</summary>
     public string[] HomeShelves { get; set; } = [DiscoverService.Popular];
+
+    /// <summary>Numéro d'ordre de chaque rangée parmi les sections de l'accueil.</summary>
+    public HomeShelfOrder[] HomeOrders { get; set; } = [];
 #pragma warning restore CA1819
 
-    /// <summary>Nombre de sections de l'accueil placées avant celles des mangas.</summary>
+    /// <summary>Ancienne place commune à toutes les rangées, gardée pour celles qui n'ont pas encore de numéro.</summary>
     public int HomePosition { get; set; } = 3;
+
+    public int OrderOf(string shelf) => Array.Find(HomeOrders, o => o.Shelf == shelf)?.Order ?? HomePosition;
 
     public bool IsAllowed(Guid userId) => AllowAllUsers || AllowedUserIds.Contains(userId);
 }

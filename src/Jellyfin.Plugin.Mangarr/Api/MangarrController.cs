@@ -74,8 +74,7 @@ public class MangarrController : ApiBase
         {
             name = user?.Name,
             allowed = user is not null && configuration.IsAllowed(user.Id),
-            home = configuration.HomeShelves.Length > 0,
-            homePosition = configuration.HomePosition,
+            home = configuration.HomeShelves.ToDictionary(s => s, configuration.OrderOf),
             configured = MangarrClient.TryParseUrl(configuration.MangarrUrl, out _) && configuration.GroupId > 0 && !string.IsNullOrEmpty(_store.ApiKey)
         });
     }

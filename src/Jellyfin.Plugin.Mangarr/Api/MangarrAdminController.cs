@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Jellyfin.Plugin.Mangarr.Accounts;
+using Jellyfin.Plugin.Mangarr.Configuration;
 using Jellyfin.Plugin.Mangarr.Mangarr;
 using Jellyfin.Plugin.Mangarr.SignIn;
 using Jellyfin.Plugin.Mangarr.Web;
@@ -38,8 +39,8 @@ public sealed class SettingsInput : ConnectionInput
     [JsonPropertyName("homeShelves")]
     public List<string>? HomeShelves { get; set; }
 
-    [JsonPropertyName("homePosition")]
-    public int HomePosition { get; set; }
+    [JsonPropertyName("homeOrders")]
+    public Dictionary<string, int>? HomeOrders { get; set; }
 }
 
 public sealed class SignInInput
@@ -85,7 +86,7 @@ public class MangarrAdminController : ApiBase
             allowAllUsers = configuration.AllowAllUsers,
             syncReading = configuration.SyncReading,
             homeShelves = configuration.HomeShelves,
-            homePosition = configuration.HomePosition,
+            homeOrders = DiscoverService.Shelves.ToDictionary(s => s, configuration.OrderOf),
             pageAvailable = WebInjectionService.Registered,
             signIn = new
             {
@@ -141,7 +142,13 @@ public class MangarrAdminController : ApiBase
         plugin.Configuration.AllowedUserIds = input.AllowedUserIds?.Distinct().ToArray() ?? [];
         plugin.Configuration.SyncReading = input.SyncReading ?? plugin.Configuration.SyncReading;
         plugin.Configuration.HomeShelves = DiscoverService.Shelves.Where(s => input.HomeShelves?.Contains(s) == true).ToArray();
-        plugin.Configuration.HomePosition = Math.Clamp(input.HomePosition, 0, 50);
+        if (input.HomeOrders is { } orders)
+        {
+            plugin.Configuration.HomeOrders = DiscoverService.Shelves
+                .Select(s => new HomeShelfOrder { Shelf = s, Order = Math.Clamp(orders.GetValueOrDefault(s, plugin.Configuration.OrderOf(s)), 0, PluginConfiguration.MaxOrder) })
+                .ToArray();
+        }
+
         plugin.SaveConfiguration();
         _accounts.ForgetSessions();
         return NoContent();

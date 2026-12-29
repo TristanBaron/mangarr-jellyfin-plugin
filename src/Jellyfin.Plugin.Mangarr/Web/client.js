@@ -17,7 +17,7 @@
     const SIGN_IN_DELAY = 10 * 60 * 1000; // durée de validité d'une demande dans Mangarr
 
     let page = null;
-    let access = { key: null, allowed: false, home: false, homePosition: 0 };
+    let access = { key: null, allowed: false, home: {} };
     let searchRun = 0;
     let lastFocus = null;
 
@@ -292,51 +292,63 @@
             // L'accueil reste utilisable sans Mangarr : nouvel essai plus tard, sans message.
         }
         if (access.key !== key) return;
-        for (const section of home.sections) section.remove();
+        for (const { section } of home.sections) section.remove();
         home.sections = shelves.map(shelf => {
             const mangas = shelf.items.map(manga => ({ ...manga, altTitles: [] }));
-            return el('div', { class: 'verticalSection emby-scroller-container mgr-home', 'data-category': 'none' },
+            const section = el('div', { class: 'verticalSection emby-scroller-container mgr-home', 'data-category': 'none' },
                 el('div', { class: 'sectionTitleContainer sectionTitleContainer-cards padded-left' },
                     el('h2', { class: 'sectionTitle sectionTitle-cards' }, SHELVES[shelf.id])),
                 nativeRow(mangas.map(nativeCard)));
+            return { shelf: shelf.id, section };
         });
         syncHome();
     }
 
+    const orderOf = node => Number(getComputedStyle(node).order) || 0;
+
+    /** Place `section` juste après `previous`, ou en tête, sans y toucher si elle y est déjà. */
+    function placeAfter(container, previous, section, order) {
+        if (section.style.order !== order) section.style.order = order;
+        const inPlace = section.parentElement === container
+            && (previous ? previous.nextElementSibling === section : container.firstElementChild === section);
+        if (!inPlace) attach(section, () => (previous ? previous.after(section) : container.prepend(section)));
+    }
+
     /**
-     * KefinTweaks et Home Screen Sections rangent l'accueil avec la propriété CSS « order », et ajoutent leurs
-     * sections au fur et à mesure. On reprend donc le numéro de la section qui précède, juste après elle dans la page.
+     * Range chaque rangée selon son numéro. KefinTweaks et Home Screen Sections numérotent leurs sections avec la
+     * propriété CSS « order » et les ajoutent au fur et à mesure. L'accueil d'origine n'a pas de numéros : on compte.
      */
-    function placeHome(container, sections) {
-        const flex = getComputedStyle(container).display === 'flex';
-        const orderOf = node => Number(getComputedStyle(node).order) || 0;
+    function placeByOrder(container, sections) {
         const others = [...container.children]
             .filter(node => !node.classList.contains('mgr-home') && node.id !== 'discovery-loading-indicator' && node.offsetHeight > 0);
-        if (flex) others.sort((a, b) => orderOf(a) - orderOf(b)); // tri stable
-        const before = others[Math.min(access.homePosition, others.length) - 1];
-        const order = !flex ? '' : String(before ? orderOf(before) : others.length ? orderOf(others[0]) - 1 : 0);
-        let previous = before;
-        for (const section of sections) {
-            if (section.style.order !== order) section.style.order = order;
-            const inPlace = section.parentElement === container
-                && (previous ? previous.nextElementSibling === section : container.firstElementChild === section);
-            if (!inPlace) attach(section, () => (previous ? previous.after(section) : container.prepend(section)));
-            previous = section;
+        const numbered = getComputedStyle(container).display === 'flex' && others.some(node => orderOf(node) !== 0);
+        if (numbered) others.sort((a, b) => orderOf(a) - orderOf(b)); // tri stable
+        const last = new Map(); // dernière rangée posée après chaque section
+        for (const { shelf, section } of [...sections].sort((a, b) => access.home[a.shelf] - access.home[b.shelf])) {
+            const wanted = access.home[shelf];
+            const before = numbered ? others.findLast(node => orderOf(node) <= wanted) : others[Math.min(wanted, others.length) - 1];
+            placeAfter(container, last.get(before) || before, section, numbered ? String(wanted) : '');
+            last.set(before, section);
         }
+    }
+
+    function clearHome() {
+        for (const { section } of home.sections) section.remove();
+        home.sections = [];
+        home.key = null;
     }
 
     function syncHome() {
         const container = document.querySelector('.homePage:not(.hide) #homeTab .sections, .libraryPage:not(.hide) .homeSectionsContainer');
-        if (!access.allowed || !access.home || document.documentElement.classList.contains('layout-tv')) {
-            for (const section of home.sections) section.remove();
-            home.sections = [];
-            home.key = null;
+        const active = Object.keys(access.home).length > 0;
+        if (!access.allowed || !active || document.documentElement.classList.contains('layout-tv')) {
+            clearHome();
             return;
         }
         if (!container) return;
         if (home.key !== access.key || Date.now() - home.time > HOME_LIFETIME) loadHome();
         // Tant que l'accueil est vide, il n'est pas encore construit : on attend ses premières sections.
-        if (home.sections.length && container.childElementCount) placeHome(container, home.sections);
+        if (home.sections.length && container.childElementCount) placeByOrder(container, home.sections);
     }
 
     // --- Fiche et demande -------------------------------------------------
@@ -954,7 +966,7 @@
         const token = client?.accessToken?.();
         const key = token ? `${client.serverAddress()}|${token}` : null;
         if (key !== access.key) {
-            access = { key, allowed: false, home: false, homePosition: 0 };
+            access = { key, allowed: false, home: {} };
             hidePage();
             removeButtons();
             if (key) {
@@ -963,7 +975,6 @@
                     if (access.key !== key) return;
                     access.allowed = me.allowed && me.configured;
                     access.home = me.home;
-                    access.homePosition = me.homePosition;
                     const signIn = takeSignIn();
                     if (signIn) confirmSignIn(signIn, me.name);
                 } catch {

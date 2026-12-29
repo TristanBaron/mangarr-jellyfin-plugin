@@ -31,22 +31,30 @@
                 <div id="mangarrUsers"></div>
 
                 <h3>4. Page d'accueil</h3>
-                <div class="fieldDescription">Rangées de la page Discover de Mangarr à afficher sur l'accueil de Jellyfin, pour les utilisateurs autorisés.</div>
-                <label class="emby-checkbox-label">
-                    <input is="emby-checkbox" type="checkbox" data-shelf="popular" />
-                    <span>Mangas populaires, à demander</span>
-                </label>
-                <label class="emby-checkbox-label">
-                    <input is="emby-checkbox" type="checkbox" data-shelf="recommendations" />
-                    <span>Mangas de la bibliothèque recommandés à la personne</span>
-                </label>
-                <label class="emby-checkbox-label">
-                    <input is="emby-checkbox" type="checkbox" data-shelf="updates" />
-                    <span>Mangas de la bibliothèque mis à jour récemment</span>
-                </label>
-                <div class="inputContainer">
-                    <input is="emby-input" type="number" id="mangarrPosition" label="Nombre de sections à laisser au-dessus" min="0" max="50" step="1" required />
-                    <div class="fieldDescription">0 : tout en haut. 3 : juste après la troisième section de l'accueil.</div>
+                <div id="mangarrHomeOwn">
+                    <div class="fieldDescription">Rangées de la page Discover de Mangarr à afficher sur l'accueil de Jellyfin, pour les utilisateurs autorisés.</div>
+                    <label class="emby-checkbox-label">
+                        <input is="emby-checkbox" type="checkbox" data-shelf="popular" />
+                        <span>Mangas populaires, à demander</span>
+                    </label>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="number" data-order="popular" label="Numéro d'ordre" min="0" max="1000000" step="1" required />
+                    </div>
+                    <label class="emby-checkbox-label">
+                        <input is="emby-checkbox" type="checkbox" data-shelf="recommendations" />
+                        <span>Mangas de la bibliothèque recommandés à la personne</span>
+                    </label>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="number" data-order="recommendations" label="Numéro d'ordre" min="0" max="1000000" step="1" required />
+                    </div>
+                    <label class="emby-checkbox-label">
+                        <input is="emby-checkbox" type="checkbox" data-shelf="updates" />
+                        <span>Mangas de la bibliothèque mis à jour récemment</span>
+                    </label>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="number" data-order="updates" label="Numéro d'ordre" min="0" max="1000000" step="1" required />
+                    </div>
+                    <div class="fieldDescription">Le numéro range chaque rangée parmi les sections de l'accueil, du plus petit numéro au plus grand. L'accueil d'origine n'a pas de numéros : 3 place alors la rangée juste après la troisième section, 0 tout en haut.</div>
                 </div>
 
                 <h3>5. Progression de lecture</h3>
@@ -221,7 +229,7 @@
                     find('mangarrAll').checked = data.allowAllUsers;
                     find('mangarrSync').checked = data.syncReading;
                     page.querySelectorAll('[data-shelf]').forEach(function (box) { box.checked = data.homeShelves.indexOf(box.dataset.shelf) >= 0; });
-                    find('mangarrPosition').value = data.homePosition;
+                    page.querySelectorAll('[data-order]').forEach(function (input) { input.value = data.homeOrders[input.dataset.order]; });
                     find('mangarrNoPage').style.display = data.pageAvailable ? 'none' : '';
                     showUsers();
                     showSignIn();
@@ -246,7 +254,8 @@
                     .filter(function (box) { return box.checked; }).map(function (box) { return box.dataset.user; });
                 body.homeShelves = Array.from(page.querySelectorAll('[data-shelf]'))
                     .filter(function (box) { return box.checked; }).map(function (box) { return box.dataset.shelf; });
-                body.homePosition = Number(find('mangarrPosition').value) || 0;
+                body.homeOrders = {};
+                page.querySelectorAll('[data-order]').forEach(function (input) { body.homeOrders[input.dataset.order] = Number(input.value) || 0; });
                 showError('');
                 Dashboard.showLoadingMsg();
                 api('Settings', 'PUT', body).then(function () {

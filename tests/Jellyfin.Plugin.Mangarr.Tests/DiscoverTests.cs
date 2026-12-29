@@ -85,11 +85,26 @@ public sealed class DiscoverTests : IAsyncLifetime
         Assert.Equal("bad_token", (await Assert.ThrowsAsync<MangarrException>(() => _discover.ThumbnailAsync(Tom, token, default))).Code);
 
     [Fact]
+    public void LAnciennePlaceSertJusquAuxNumerosPropresAChaqueRangee()
+    {
+        var configuration = new PluginConfiguration { HomePosition = 5 };
+        Assert.Equal([5, 5, 5], DiscoverService.Shelves.Select(configuration.OrderOf));
+
+        configuration.HomeOrders = [new() { Shelf = "updates", Order = 40 }, new() { Shelf = "popular", Order = 0 }];
+        var xml = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
+        using var stream = new MemoryStream();
+        xml.Serialize(stream, configuration);
+        stream.Position = 0;
+
+        Assert.Equal([0, 5, 40], DiscoverService.Shelves.Select(((PluginConfiguration)xml.Deserialize(stream)!).OrderOf));
+    }
+
+    [Fact]
     public void UneAncienneConfigurationGardeLesReglagesParDefaut()
     {
         var old = Read("<PluginConfiguration><GroupId>2</GroupId></PluginConfiguration>");
         Assert.Equal(["popular"], old.HomeShelves);
-        Assert.Equal(3, old.HomePosition);
+        Assert.Equal([3, 3, 3], DiscoverService.Shelves.Select(old.OrderOf));
         Assert.Empty(Read("<PluginConfiguration><HomeShelves /></PluginConfiguration>").HomeShelves);
 
         static PluginConfiguration Read(string xml) =>
