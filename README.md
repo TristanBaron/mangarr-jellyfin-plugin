@@ -6,7 +6,7 @@ Plugin Jellyfin pour rechercher et demander des mangas à [Mangarr](https://gith
 - Chaque demande part du compte Mangarr de la personne. Le compte est créé à la première utilisation.
 - Résultats aussi dans la recherche de Jellyfin, sous ceux de Seerr si Jellyfin Enhanced les affiche. Avec les boutons de KefinTweaks, ils apparaissent dans **All**, **Books** et **Request**.
 - Entrée **Mangas** dans le menu de Jellyfin, sous **Accueil**, ou sous les liens de KefinTweaks (**Games**) s'il est installé, et toujours au-dessus du groupe de Jellyfin Enhanced.
-- Sur l'accueil, les rangées de la page Discover de Mangarr choisies par l'administrateur.
+- Sur l'accueil, les rangées de la page Discover de Mangarr choisies par l'administrateur, placées une par une ou depuis Home Screen Sections.
 - Suivi de ses demandes : en attente, acceptée, disponible, refusée.
 - Progression des téléchargements de ses demandes, si son groupe Mangarr le permet.
 - Choix de la bonne série par la personne elle-même quand Mangarr n'en est pas sûr, si son groupe Mangarr le permet.
@@ -42,7 +42,12 @@ Pour valider automatiquement les demandes de quelqu'un, place son compte dans un
 
 ## Page d'accueil
 
-Dans **Tableau de bord → Mangarr**, partie 4, choisis les rangées à afficher et leur place : mangas populaires, recommandés ou mis à jour récemment. Elles fonctionnent avec l'accueil d'origine, KefinTweaks et Home Screen Sections.
+Trois rangées sont proposées : mangas populaires, recommandés ou mis à jour récemment. Chacune a sa propre place, indépendante des autres.
+
+- **Avec Home Screen Sections** : ouvre ses réglages, active et place les rangées de mangas, puis enregistre. Tout se règle ensuite là-bas. Les personnes qui ont déjà personnalisé leur accueil doivent cocher elles-mêmes les nouvelles rangées.
+- **Sans lui** (accueil d'origine ou KefinTweaks) : dans **Tableau de bord → Mangarr**, partie 4, coche les rangées et donne un numéro d'ordre à chacune. Elle se range parmi les numéros des autres sections. L'accueil d'origine n'en a pas : 3 veut alors dire « après la troisième section ».
+
+À savoir :
 
 - Les mangas populaires viennent des sources de Mangarr, sans fiche complète. Au clic, le plugin retrouve la fiche par le titre exact et l'ouvre ; si plusieurs mangas ou aucun ne correspondent, il ouvre la recherche.
 - Les couvertures passent par Jellyfin : Mangarr n'a pas besoin d'être joignable depuis l'extérieur.
