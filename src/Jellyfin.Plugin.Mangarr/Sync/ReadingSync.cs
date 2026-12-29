@@ -4,6 +4,8 @@ using Jellyfin.Plugin.Mangarr.Configuration;
 using Jellyfin.Plugin.Mangarr.Mangarr;
 using Microsoft.Extensions.Logging;
 
+#pragma warning disable CA1031 // Une erreur imprévue est notée puis réessayée : elle ne doit faire perdre aucune lecture.
+
 namespace Jellyfin.Plugin.Mangarr.Sync;
 
 /// <summary>
@@ -39,6 +41,7 @@ public sealed class ReadingSync
     private readonly Dictionary<Guid, LocalBook> _added = [];
     private DateTimeOffset _addedDue;
     private DateTimeOffset? _fullDue;
+    private int _fullTries;
     private (DateTimeOffset At, List<MangarrUser> Users)? _users;
 
     public ReadingSync(
@@ -163,6 +166,7 @@ public sealed class ReadingSync
         lock (_lock)
         {
             _fullDue = _time.GetUtcNow();
+            _fullTries = 0;
             _users = null;
             // Mangarr est revenu ou un compte a changé : ce qui attend n'a plus de raison d'attendre.
             foreach (var (key, change) in _local.ToList())
@@ -199,7 +203,7 @@ public sealed class ReadingSync
             {
                 await ReceiveAsync(key.User, key.Series, change.Chapters, ct).ConfigureAwait(false);
             }
-            catch (MangarrException e)
+            catch (Exception e) when (!ct.IsCancellationRequested)
             {
                 Postponed(e);
                 RequestFullLater();
@@ -301,12 +305,7 @@ public sealed class ReadingSync
                 Postponed(e);
             }
 
-            var delay = TimeSpan.FromTicks(Math.Min(Retry.Ticks << Math.Min(change.Tries, 10), LongestRetry.Ticks));
-            lock (_lock)
-            {
-                // Un changement plus récent du même chapitre remplace celui-ci.
-                _local.TryAdd((change.User.Id, change.Book.Id), change with { Due = _time.GetUtcNow() + delay, Tries = change.Tries + 1 });
-            }
+            SendLater(change);
         }
         catch (MangarrException e)
         {
@@ -316,6 +315,20 @@ public sealed class ReadingSync
             }
 
             _logger.LogWarning(e, "La lecture de {User} n'a pas pu être envoyée à Mangarr", change.User.Name);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            Postponed(e);
+            SendLater(change);
+        }
+    }
+
+    private void SendLater(LocalChange change)
+    {
+        lock (_lock)
+        {
+            // Un changement plus récent du même chapitre remplace celui-ci.
+            _local.TryAdd((change.User.Id, change.Book.Id), change with { Due = _time.GetUtcNow() + Delay(change.Tries), Tries = change.Tries + 1 });
         }
     }
 
@@ -370,7 +383,7 @@ public sealed class ReadingSync
                 await CopyAsync(series, linked, null, ct).ConfigureAwait(false);
             }
         }
-        catch (MangarrException e)
+        catch (Exception e) when (!ct.IsCancellationRequested)
         {
             Postponed(e);
             RequestFullLater();
@@ -411,9 +424,10 @@ public sealed class ReadingSync
                 _store.SetFilled(user);
             }
 
+            _fullTries = 0;
             _logger.LogInformation("Progression de lecture synchronisée avec Mangarr : {Series} séries, {Users} personnes", series.Count, linked.Count);
         }
-        catch (MangarrException e)
+        catch (Exception e) when (!ct.IsCancellationRequested)
         {
             Postponed(e);
             RequestFullLater();
@@ -501,13 +515,17 @@ public sealed class ReadingSync
         }
     }
 
-    private void Postponed(MangarrException e) => _logger.LogWarning("Synchronisation de lecture reportée : {Reason}", e.Message);
+    // Une erreur imprévue, comme une base de Jellyfin verrouillée, garde son détail dans le journal.
+    private void Postponed(Exception e) => _logger.LogWarning(e is MangarrException ? null : e, "Synchronisation de lecture reportée : {Reason}", e.Message);
+
+    /// <summary>Attente avant un nouvel essai, de plus en plus longue.</summary>
+    private static TimeSpan Delay(int tries) => TimeSpan.FromTicks(Math.Min(Retry.Ticks << Math.Min(tries, 10), LongestRetry.Ticks));
 
     private void RequestFullLater()
     {
         lock (_lock)
         {
-            _fullDue ??= _time.GetUtcNow() + Retry;
+            _fullDue ??= _time.GetUtcNow() + Delay(_fullTries++);
         }
     }
 

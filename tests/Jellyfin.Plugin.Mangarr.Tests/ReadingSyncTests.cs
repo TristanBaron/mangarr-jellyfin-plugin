@@ -423,6 +423,31 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         Assert.Equal(new ReadState(false, 7), _library.States[(Tom.Id, Two.Id)]); // une seule édition a ce fichier
     }
 
+    [Fact]
+    public async Task UneErreurDeJellyfinNePerdAucunChangement()
+    {
+        _library.Failures = 1;
+        _sync.OnPage(Tom, One, 4);
+        _sync.OnPage(Tom, Two, 5);
+        await _sync.RunAsync(default);
+        await LaterAsync(31);
+
+        Assert.Equal((5, false), _fake.Reads[("tom", 2)]);
+        Assert.Equal(new ReadState(false, 4), _library.States[(Tom.Id, One.Id)]);
+    }
+
+    [Fact]
+    public async Task UneErreurDeJellyfinPendantLaCopieLaReporte()
+    {
+        _fake.Reads[("tom", 1)] = (7, false);
+        _library.Failures = 1;
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+        await LaterAsync(31);
+
+        Assert.Equal(new ReadState(false, 7), _library.States[(Tom.Id, One.Id)]);
+    }
+
     /// <summary>Lie un compte déjà utilisé, dont Mangarr connaît la lecture.</summary>
     private async Task LinkAsync(JellyfinUser user)
     {
@@ -456,6 +481,18 @@ public sealed class ReadingSyncTests : IAsyncLifetime
 
         public ReadState State(JellyfinUser user, LocalBook book) => States.GetValueOrDefault((user.Id, book.Id), ReadState.Unread);
 
-        public void Save(JellyfinUser user, LocalBook book, ReadState state, DateTime? readAt) => States[(user.Id, book.Id)] = state;
+        /// <summary>Nombre d'écritures qui vont échouer, comme quand la base de Jellyfin est verrouillée.</summary>
+        public int Failures { get; set; }
+
+        public void Save(JellyfinUser user, LocalBook book, ReadState state, DateTime? readAt)
+        {
+            if (Failures > 0)
+            {
+                Failures--;
+                throw new InvalidOperationException("database is locked");
+            }
+
+            States[(user.Id, book.Id)] = state;
+        }
     }
 }
