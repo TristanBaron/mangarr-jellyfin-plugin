@@ -121,6 +121,35 @@
         return el('p', { class: `mgr-message${isError ? ' mgr-error' : ''}`, role: isError ? 'alert' : 'status' }, text);
     }
 
+    /** Demande un second clic avant d'agir. Sans lui, le bouton redevient normal, et la page peut de nouveau se mettre à jour. */
+    function askTwice(button, question, run) {
+        const label = button.textContent;
+        let timer = 0;
+        const reset = () => {
+            clearTimeout(timer);
+            delete button.dataset.confirm;
+            button.textContent = label;
+        };
+        button.addEventListener('blur', () => { if (!button.disabled) reset(); });
+        button.addEventListener('click', async () => {
+            if (button.dataset.confirm !== 'yes') {
+                button.dataset.confirm = 'yes';
+                button.textContent = question;
+                timer = setTimeout(reset, 8000);
+                return;
+            }
+            clearTimeout(timer);
+            button.disabled = true;
+            try {
+                await run();
+            } catch (error) {
+                button.closest('li').after(message(error.message, true));
+                button.disabled = false;
+                reset();
+            }
+        });
+    }
+
     // --- Recherche --------------------------------------------------------
 
     const cardDetails = manga => manga.detail !== undefined ? manga.detail : [manga.year || null, manga.format].filter(Boolean).join(' · ');
@@ -665,26 +694,15 @@
 
     function requestRow(request, bars) {
         const withdraw = el('button', { type: 'button', class: 'mgr-button' }, 'Annuler');
-        withdraw.addEventListener('click', async () => {
-            if (withdraw.dataset.confirm !== 'yes') {
-                withdraw.dataset.confirm = 'yes';
-                withdraw.textContent = 'Confirmer l\'annulation';
-                return;
-            }
-            withdraw.disabled = true;
-            try {
-                await api(`Requests/${request.id}`, { method: 'DELETE' });
-                loadRequests();
-            } catch (error) {
-                row.after(message(error.message, true));
-                withdraw.disabled = false;
-            }
+        askTwice(withdraw, 'Confirmer l\'annulation', async () => {
+            await api(`Requests/${request.id}`, { method: 'DELETE' });
+            loadRequests();
         });
         const date = new Date(request.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
         const download = progressBar(request.title);
         download.update(request.progress);
         bars.set(request.id, download);
-        const row = el('li', { class: 'mgr-request' },
+        return el('li', { class: 'mgr-request' },
             cover(request),
             el('div', { class: 'mgr-request-text' },
                 el('strong', {}, request.title),
@@ -694,7 +712,6 @@
                 download.box),
             request.canConfirm ? el('button', { type: 'button', class: 'mgr-button mgr-primary', onclick: () => openConfirmation(request) }, 'Choisir la série') : null,
             request.status === 'pending' ? withdraw : null);
-        return row;
     }
 
     let requestsTimer = 0;
@@ -716,7 +733,7 @@
         const visible = () => page === current && page && run === requestsRun && !page.querySelector('#mgr-panel-requests').hidden;
         if (!visible()) return;
         const output = page.querySelector('.mgr-requests');
-        if (quiet && (document.hidden || page.querySelector('dialog[open], [data-confirm=yes]'))) {
+        if (quiet && (document.hidden || page.querySelector('dialog[open], #mgr-panel-requests [data-confirm=yes]'))) {
             requestsTimer = setTimeout(() => loadRequests(true), 5000);
             return;
         }
@@ -725,7 +742,7 @@
             const requests = await api('Requests');
             if (!visible()) return;
             // Un choix commencé pendant la réponse ne doit pas disparaître.
-            if (quiet && page.querySelector('dialog[open], [data-confirm=yes]')) {
+            if (quiet && page.querySelector('dialog[open], #mgr-panel-requests [data-confirm=yes]')) {
                 followRequests(requests);
                 return;
             }
@@ -772,29 +789,17 @@
     function keyRow(key) {
         const day = value => new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
         const remove = el('button', { type: 'button', class: 'mgr-button', 'aria-label': `Supprimer la clé ${key.comment}` }, 'Supprimer');
-        const row = el('li', { class: 'mgr-request' },
+        askTwice(remove, 'Confirmer : l\'application sera déconnectée', async () => {
+            await api(`ReadingKeys/${key.id}`, { method: 'DELETE' });
+            loadReading();
+        });
+        return el('li', { class: 'mgr-request' },
             el('div', { class: 'mgr-request-text' },
                 el('strong', {}, key.comment || 'Application'),
                 el('span', { class: 'mgr-meta' }, key.lastUsedAt
                     ? `Dernière utilisation le ${day(key.lastUsedAt)}${key.lastClient ? ` avec ${key.lastClient}` : ''}`
                     : `Créée le ${day(key.createdAt)}, jamais utilisée`)),
             remove);
-        remove.addEventListener('click', async () => {
-            if (remove.dataset.confirm !== 'yes') {
-                remove.dataset.confirm = 'yes';
-                remove.textContent = 'Confirmer : l\'application sera déconnectée';
-                return;
-            }
-            remove.disabled = true;
-            try {
-                await api(`ReadingKeys/${key.id}`, { method: 'DELETE' });
-                loadReading();
-            } catch (error) {
-                row.after(message(error.message, true));
-                remove.disabled = false;
-            }
-        });
-        return row;
     }
 
     async function loadReading(created) {
