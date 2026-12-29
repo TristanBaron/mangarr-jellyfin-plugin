@@ -791,6 +791,7 @@
         const remove = el('button', { type: 'button', class: 'mgr-button', 'aria-label': `Supprimer la clé ${key.comment}` }, 'Supprimer');
         askTwice(remove, 'Confirmer : l\'application sera déconnectée', async () => {
             await api(`ReadingKeys/${key.id}`, { method: 'DELETE' });
+            if (created?.id === key.id) created = null;
             loadReading();
         });
         return el('li', { class: 'mgr-request' },
@@ -802,7 +803,10 @@
             remove);
     }
 
-    async function loadReading(created) {
+    /** Clé tout juste créée. Mangarr ne la redonne pas : elle reste affichée tant que la page Mangas est ouverte. */
+    let created = null;
+
+    async function loadReading() {
         const output = page.querySelector('.mgr-reading');
         if (!output.childElementCount) output.replaceChildren(message('Chargement…'));
         let reading;
@@ -811,7 +815,7 @@
         } catch (error) {
             if (!page) return;
             // Une clé créée n'est affichée qu'une fois : elle reste visible même si la liste ne se charge pas.
-            output.replaceChildren(...(created ? [createdKey(created, '')] : []), message(error.message, true));
+            output.replaceChildren(...(created ? [createdKey(created.key, '')] : []), message(error.message, true));
             return;
         }
         if (!page) return;
@@ -827,8 +831,11 @@
             if (!name.value.trim()) return;
             send.disabled = true;
             try {
+                const current = page;
                 const key = await api('ReadingKeys', { method: 'POST', body: { name: name.value.trim() } });
-                if (page) loadReading(key.key);
+                if (page !== current) return;
+                created = key;
+                loadReading();
             } catch (error) {
                 form.after(message(error.message, true));
                 send.disabled = false;
@@ -836,7 +843,7 @@
         });
         output.replaceChildren(...[
             el('p', { class: 'mgr-message' }, 'Lis tes mangas sur ton téléphone avec Paperback, Mihon ou une autre application compatible Komga. Crée une clé par appareil.'),
-            created ? createdKey(created, reading.address) : null,
+            created ? createdKey(created.key, reading.address) : null,
             form,
             reading.keys.length ? el('ul', {}, ...reading.keys.map(keyRow)) : null
         ].filter(Boolean));
@@ -946,6 +953,7 @@
     function hidePage() {
         if (!page) return;
         searchRun++;
+        created = null;
         page.remove();
         page = null;
         document.documentElement.classList.remove('mgr-open');
