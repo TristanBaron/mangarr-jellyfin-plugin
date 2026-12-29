@@ -5,9 +5,10 @@ Plugin Jellyfin pour rechercher et demander des mangas à [Mangarr](https://gith
 - Recherche dans tous les fournisseurs de métadonnées actifs dans Mangarr, dans leur ordre de priorité. Rien n'est à recopier dans le plugin.
 - Chaque demande part du compte Mangarr de la personne. Le compte est créé à la première utilisation.
 - Résultats aussi dans la recherche de Jellyfin, sous ceux de Seerr si Jellyfin Enhanced les affiche. Avec les boutons de KefinTweaks, ils apparaissent dans **All**, **Books** et **Request**.
-- Entrée **Mangas** dans le menu de Jellyfin, dans le groupe de Jellyfin Enhanced s'il est installé, sinon juste avant les médiathèques.
+- Entrée **Mangas** dans le menu de Jellyfin, sous **Accueil**, ou sous les liens de KefinTweaks (**Games**) s'il est installé, et toujours au-dessus du groupe de Jellyfin Enhanced.
 - Sur l'accueil, les rangées de la page Discover de Mangarr choisies par l'administrateur.
 - Suivi de ses demandes : en attente, acceptée, disponible, refusée.
+- Progression des téléchargements de ses demandes, si son groupe Mangarr le permet.
 - Choix de la bonne série par la personne elle-même quand Mangarr n'en est pas sûr, si son groupe Mangarr le permet.
 - L'administrateur choisit qui peut faire des demandes.
 - Clés pour lire sur son téléphone avec Paperback, Mihon ou une autre application compatible Komga.
@@ -54,6 +55,13 @@ Quand aucune source ne ressemble assez au titre demandé, Mangarr laisse la dema
 - Dans Jellyfin, chacun ne confirme que ses propres demandes. Mais dans Mangarr, *Handle requests* permet de gérer celles de tout le monde, et *Add titles* d'ajouter des séries sans demande.
 - Le bouton apparaît quand l'ajout automatique a échoué, ou trois minutes après la demande.
 
+## Suivre les téléchargements
+
+**Mes demandes** affiche une barre de progression tant que des chapitres d'une série demandée sont dans la file de Mangarr : chapitres déjà rangés, chapitre et page en cours, attente, pause et échecs. L'affichage se met à jour tout seul.
+
+- Il faut le droit *See downloads and processing* dans le groupe Mangarr de la personne. Pour les autres, rien ne change.
+- Si plusieurs langues ont été choisies en confirmant une série, seule celle que Mangarr a liée à la demande est suivie.
+
 ## Lire sur son téléphone
 
 L'onglet **Applications** de la page Mangas crée une clé par appareil et affiche l'adresse à recopier. Dans Mangarr, il faut d'abord ouvrir **Settings → Reading apps**, autoriser les applications Komga et renseigner l'adresse qu'elles doivent utiliser.
@@ -88,8 +96,8 @@ dotnet test
 Pour publier une version, change son numéro dans `Directory.Build.props`, enregistre le commit, puis pousse un tag annoté du même numéro. GitHub lance les tests, crée l'archive et met à jour le catalogue de Jellyfin. Le message du tag sert de notes de version.
 
 ```powershell
-git tag -a v0.5.0.0 -m "Let users pick the right series for their requests"
-git push origin main v0.5.0.0
+git tag -a v0.6.0.0 -m "Show download progress and move Mangas up in the menu"
+git push origin main v0.6.0.0
 ```
 
 ## Versions
@@ -101,6 +109,7 @@ git push origin main v0.5.0.0
 | 0.3 | Mangas dans la recherche de Jellyfin |
 | 0.4 | Entrée dans le menu, mangas sur la page d'accueil |
 | 0.5 | Choix de la bonne série quand Mangarr n'en est pas sûr |
+| 0.6 | Progression des téléchargements, entrée du menu sous Accueil |
 | 1.0 | Version stable |
 
 ## Licence

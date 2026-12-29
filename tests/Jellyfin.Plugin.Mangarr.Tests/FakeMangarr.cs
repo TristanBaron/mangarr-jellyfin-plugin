@@ -38,6 +38,15 @@ public sealed class FakeMangarr : IAsyncDisposable
 
     public string RequestLanguage { get; set; } = "";
 
+    public string RequestStatus { get; set; } = "pending";
+
+    /// <summary>File de téléchargement ; null simule une panne.</summary>
+    public JsonArray? Queue { get; set; } = [];
+
+    public bool QueuePaused { get; set; }
+
+    public List<string> QueueCalls { get; } = [];
+
     /// <summary>Corps des recherches dans les sources et des ajouts de séries.</summary>
     public List<JsonObject> SourceCalls { get; } = [];
 
@@ -165,6 +174,27 @@ public sealed class FakeMangarr : IAsyncDisposable
                 return c.Response.WriteAsJsonAsync(Requests.Select((r, i) => (r, i)).Where(x => x.r.User == user).Select(x => View(x.i + 1)));
             case "GET /api/v1/auth/status":
                 return c.Response.WriteAsJsonAsync(new { authenticated = true, account = new { username = user, permissions = Permissions } });
+            case "GET /api/v1/queue":
+                QueueCalls.Add(c.Request.QueryString.Value!);
+                if (!Permissions.Contains("activity.view"))
+                {
+                    return Error(c, 403, "forbidden");
+                }
+
+                if (Queue is null)
+                {
+                    return Error(c, 500, "database is locked");
+                }
+
+                var (page, size) = (int.Parse(c.Request.Query["page"]!), int.Parse(c.Request.Query["pageSize"]!));
+                return c.Response.WriteAsync(new JsonObject
+                {
+                    ["items"] = new JsonArray([.. Queue.Skip((page - 1) * size).Take(size).Select(j => j!.DeepClone())]),
+                    ["total"] = Queue.Count,
+                    ["state"] = new JsonObject { ["paused"] = QueuePaused, ["quiet"] = new JsonObject() }
+                }.ToJsonString());
+            case "GET /api/v1/series/42":
+                return c.Response.WriteAsJsonAsync(new { id = 42, stats = new { chapterCount = 12, monitoredCount = 10, fileCount = 4, missingCount = 6 } });
             case "GET /api/v1/languages":
                 return c.Response.WriteAsJsonAsync(new { defaults = new[] { "fr", "en" }, languages = new[] { "fr", "en" } });
             case "POST /api/v1/sources/quick-search" or "POST /api/v1/series/editions" when !Permissions.Contains("requests.manage"):
@@ -216,7 +246,8 @@ public sealed class FakeMangarr : IAsyncDisposable
     {
         id,
         title = "Titre",
-        status = "pending",
+        status = RequestStatus,
+        seriesId = RequestStatus is "approved" or "available" ? 42 : 0,
         reason = RequestReason,
         language = RequestLanguage,
         createdAt = DateTime.UtcNow,

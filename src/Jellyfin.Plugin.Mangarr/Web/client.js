@@ -535,7 +535,37 @@
         page.querySelector('#mgr-tab-requests').textContent = count ? `Mes demandes (${count})` : 'Mes demandes';
     }
 
-    function requestRow(request) {
+    const chapters = count => `${count} chapitre${count > 1 ? 's' : ''}`;
+
+    function progressText({ state, done, total, failed, chapter, page: current, pages }) {
+        const label = { downloading: 'Téléchargement', waiting: 'En file d\'attente', paused: 'Téléchargement en pause', failed: 'Téléchargement arrêté' }[state];
+        return [
+            `${label} : ${done} sur ${chapters(total)}`,
+            chapter ? `chapitre ${chapter}${pages ? `, page ${current} sur ${pages}` : ', finalisation'}` : null,
+            failed ? `${chapters(failed)} en échec` : null
+        ].filter(Boolean).join(' · ');
+    }
+
+    /** Barre de progression d'une demande, mise à jour sans reconstruire la ligne. */
+    function progressBar(title) {
+        const fill = el('span', {});
+        const bar = el('div', { class: 'mgr-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': `Téléchargement de ${title}` }, fill);
+        const text = el('span', { class: 'mgr-meta' });
+        const box = el('div', { class: 'mgr-download', hidden: true }, bar, text);
+        return {
+            box,
+            update(progress) {
+                box.hidden = !progress;
+                if (!progress) return;
+                box.dataset.state = progress.state;
+                fill.style.width = `${progress.percent}%`;
+                bar.setAttribute('aria-valuenow', progress.percent);
+                text.textContent = progressText(progress);
+            }
+        };
+    }
+
+    function requestRow(request, bars) {
         const withdraw = el('button', { type: 'button', class: 'mgr-button' }, 'Annuler');
         withdraw.addEventListener('click', async () => {
             if (withdraw.dataset.confirm !== 'yes') {
@@ -553,30 +583,69 @@
             }
         });
         const date = new Date(request.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+        const download = progressBar(request.title);
+        download.update(request.progress);
+        bars.set(request.id, download);
         const row = el('li', { class: 'mgr-request' },
             cover(request),
             el('div', { class: 'mgr-request-text' },
                 el('strong', {}, request.title),
                 el('span', { class: 'mgr-meta' }, `Demandé le ${date}`),
                 requestReason(request) ? el('span', { class: 'mgr-meta' }, requestReason(request)) : null,
-                el('span', { class: `mgr-badge mgr-${request.status}` }, request.canConfirm ? 'À confirmer' : STATUS[request.status] || request.status)),
+                el('span', { class: `mgr-badge mgr-${request.status}` }, request.canConfirm ? 'À confirmer' : STATUS[request.status] || request.status),
+                download.box),
             request.canConfirm ? el('button', { type: 'button', class: 'mgr-button mgr-primary', onclick: () => openConfirmation(request) }, 'Choisir la série') : null,
             request.status === 'pending' ? withdraw : null);
         return row;
     }
 
-    async function loadRequests() {
+    let requestsTimer = 0;
+    let requestsRun = 0;
+    let shownRequests = { key: null, bars: new Map() };
+
+    /** Suit de près un téléchargement en cours, et de plus loin une demande qui peut encore avancer. */
+    function followRequests(requests) {
+        const delay = requests.some(request => request.progress && request.progress.state !== 'failed') ? 5000
+            : requests.some(request => request.status === 'pending' || request.status === 'approved') ? 20000 : 0;
+        if (delay) requestsTimer = setTimeout(() => loadRequests(true), delay);
+    }
+
+    /** @param quiet Mise à jour en arrière-plan : une erreur ou un choix en cours laisse la liste telle quelle. */
+    async function loadRequests(quiet = false) {
+        clearTimeout(requestsTimer);
+        const run = ++requestsRun;
+        const current = page;
+        const visible = () => page === current && page && run === requestsRun && !page.querySelector('#mgr-panel-requests').hidden;
+        if (!visible()) return;
         const output = page.querySelector('.mgr-requests');
+        if (quiet && (document.hidden || page.querySelector('dialog[open], [data-confirm=yes]'))) {
+            requestsTimer = setTimeout(() => loadRequests(true), 5000);
+            return;
+        }
         if (!output.childElementCount) output.replaceChildren(message('Chargement…'));
         try {
             const requests = await api('Requests');
-            if (!page) return;
+            if (!visible()) return;
+            // Un choix commencé pendant la réponse ne doit pas disparaître.
+            if (quiet && page.querySelector('dialog[open], [data-confirm=yes]')) {
+                followRequests(requests);
+                return;
+            }
             countWaiting(requests);
-            output.replaceChildren(requests.length
-                ? el('ul', {}, ...requests.map(requestRow))
-                : message('Tu n\'as pas encore demandé de manga.'));
+            const key = JSON.stringify(requests.map(({ progress, ...rest }) => rest));
+            if (quiet && key === shownRequests.key && output.querySelector('ul')) {
+                for (const request of requests) shownRequests.bars.get(request.id).update(request.progress);
+            } else {
+                shownRequests = { key, bars: new Map() };
+                output.replaceChildren(requests.length
+                    ? el('ul', {}, ...requests.map(request => requestRow(request, shownRequests.bars)))
+                    : message('Tu n\'as pas encore demandé de manga.'));
+            }
+            followRequests(requests);
         } catch (error) {
-            if (page) output.replaceChildren(message(error.message, true));
+            if (!visible()) return;
+            if (quiet) requestsTimer = setTimeout(() => loadRequests(true), 20000);
+            else output.replaceChildren(message(error.message, true));
         }
     }
 
@@ -814,17 +883,17 @@
         return link;
     }
 
-    /** Ajoute « Mangas » au menu : à la fin du groupe de Jellyfin Enhanced, sinon juste avant les médiathèques. */
+    /**
+     * Ajoute « Mangas » au menu, juste après Accueil et les liens personnalisés : KefinTweaks y range « Games »,
+     * et le groupe de Jellyfin Enhanced vient ensuite.
+     */
     function placeMenu() {
         const drawer = document.querySelector('.mainDrawer-scrollContainer');
         const modern = document.body.classList.contains('dashboardDocument') ? null : document.querySelector('.MuiDrawer-paper');
-        const group = document.querySelector('.jellyfinEnhancedSection');
-        const libraries = drawer?.querySelector('.libraryMenuOptions');
-        const parent = group || (libraries && !modern ? libraries.parentElement : modern && (modern.querySelector('[role=presentation]') || modern));
-        if (!parent) return false;
-        const next = group || modern ? null : libraries;
+        const previous = modern ? modern.querySelector('ul') : drawer?.querySelector('.customMenuOptions');
+        if (!previous) return false;
         const link = document.querySelector('.mgr-menu') || menuLink();
-        if (link.parentElement !== parent || link.nextElementSibling !== next) parent.insertBefore(link, next);
+        if (previous.nextElementSibling !== link) previous.after(link);
         return true;
     }
 

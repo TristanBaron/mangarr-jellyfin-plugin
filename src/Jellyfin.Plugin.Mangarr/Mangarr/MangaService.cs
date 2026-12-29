@@ -6,19 +6,19 @@ namespace Jellyfin.Plugin.Mangarr.Mangarr;
 
 public sealed record SearchResult(IReadOnlyList<MangaResult> Results, IReadOnlyList<string> Providers, IReadOnlyList<string> FailedProviders);
 
-public sealed record RequestView(long Id, string Title, string? CoverUrl, int Year, string Status, string? Reason, DateTime CreatedAt, int Count, string? Url, bool CanConfirm = false);
+public sealed record RequestView(long Id, string Title, string? CoverUrl, int Year, string Status, string? Reason, DateTime CreatedAt, int Count, string? Url, bool CanConfirm = false, DownloadProgress? Progress = null);
 
 /// <summary>Recherche et demandes, toujours avec le compte Mangarr de la personne.</summary>
 public sealed class MangaService
 {
     private readonly AccountService _accounts;
-    private readonly ConfirmationService _confirmation;
+    private readonly ProgressService _progress;
     private readonly ILogger<MangaService> _logger;
 
-    public MangaService(AccountService accounts, ConfirmationService confirmation, ILogger<MangaService> logger)
+    public MangaService(AccountService accounts, ProgressService progress, ILogger<MangaService> logger)
     {
         _accounts = accounts;
-        _confirmation = confirmation;
+        _progress = progress;
         _logger = logger;
     }
 
@@ -73,9 +73,24 @@ public sealed class MangaService
     public async Task<IReadOnlyList<RequestView>> RequestsAsync(JellyfinUser user, CancellationToken ct)
     {
         var requests = await _accounts.CallAsync<List<MangarrRequest>>(user, HttpMethod.Get, "api/v1/requests", null, ct).ConfigureAwait(false);
-        var canConfirm = requests.Exists(ConfirmationService.IsWaiting) && await _confirmation.CanConfirmAsync(user, ct).ConfigureAwait(false);
+        var tracked = requests.Where(ProgressService.IsTracked).Select(r => r.SeriesId).ToHashSet();
+        List<string> permissions = [];
+        if (tracked.Count > 0 || requests.Exists(ConfirmationService.IsWaiting))
+        {
+            var status = await _accounts.CallAsync<AuthStatus>(user, HttpMethod.Get, "api/v1/auth/status", null, ct).ConfigureAwait(false);
+            permissions = status.Account?.Permissions ?? [];
+        }
+
+        var canConfirm = ConfirmationService.IsAllowed(permissions);
+        var progress = tracked.Count > 0 && ProgressService.IsAllowed(permissions)
+            ? await _progress.ForSeriesAsync(user, tracked, ct).ConfigureAwait(false)
+            : new Dictionary<long, DownloadProgress>();
         return requests.Where(r => r.Kind != "import")
-            .Select(r => ToView(r) with { CanConfirm = canConfirm && ConfirmationService.IsWaiting(r) })
+            .Select(r => ToView(r) with
+            {
+                CanConfirm = canConfirm && ConfirmationService.IsWaiting(r),
+                Progress = ProgressService.IsTracked(r) ? progress.GetValueOrDefault(r.SeriesId) : null
+            })
             .ToList();
     }
 

@@ -38,7 +38,7 @@ public sealed class ConfirmationTests : IAsyncLifetime
         _client = new MangarrClient(() => _configuration, store);
         var accounts = new AccountService(_client, store, () => _configuration, NullLogger<AccountService>.Instance);
         _confirmation = new ConfirmationService(accounts);
-        _mangas = new MangaService(accounts, _confirmation, NullLogger<MangaService>.Instance);
+        _mangas = new MangaService(accounts, new ProgressService(accounts, NullLogger<ProgressService>.Instance), NullLogger<MangaService>.Instance);
         await _mangas.RequestAsync(Tom, 5, "abc", null, default);
     }
 

@@ -123,6 +123,8 @@ public sealed record MangarrRequest
 
     public long WorkId { get; init; }
 
+    public long SeriesId { get; init; }
+
     public string Status { get; init; } = string.Empty;
 
     public string? Reason { get; init; }
@@ -133,5 +135,19 @@ public sealed record MangarrRequest
 
     public bool Mine { get; init; }
 }
+
+public sealed record QueueLive(int Done, int Total);
+
+public sealed record QueueJob(long SeriesId, long ChapterId, string Status, string? Chapter, bool IsUpgrade, int PagesDone, int PagesTotal, QueueLive? Live);
+
+public sealed record QuietEffects(bool PauseDownloads);
+
+public sealed record QueueState(bool Paused, QuietEffects? Quiet);
+
+public sealed record QueueResponse(List<QueueJob>? Items, int Total, QueueState? State);
+
+public sealed record SeriesStats(int FileCount, int MissingCount);
+
+public sealed record SeriesDetails(SeriesStats? Stats);
 
 public sealed record CreatedRequest(MangarrRequest Request, bool Joined);

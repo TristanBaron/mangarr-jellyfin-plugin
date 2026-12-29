@@ -229,6 +229,14 @@
 .mgr-request .mgr-cover > .material-icons { font-size: 1.5rem; }
 .mgr-request-text { display: grid; flex: 1; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
 
+.mgr-download { display: grid; gap: .3rem; margin-top: .25rem; }
+.mgr-progress { height: 6px; overflow: hidden; border-radius: 3px; background: var(--mgr-line); }
+.mgr-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--mgr-accent); transition: width .4s; }
+.mgr-download[data-state=paused] .mgr-progress > span, .mgr-download[data-state=waiting] .mgr-progress > span { opacity: .5; }
+.mgr-download[data-state=failed] .mgr-progress > span { background: #8c2f2f; }
+/* Disposition moderne : compense la marge basse de la liste pour rester aligné avec Accueil. */
+.MuiList-root + .mgr-menu { margin-block: -8px 8px; }
+
 /* Choix de la bonne série */
 .mgr-confirm-head { display: grid; grid-template-columns: 90px 1fr; align-items: start; gap: 1rem; margin: 0 2.5rem 1rem 0; }
 .mgr-confirm-head h2 { margin: 0 0 .35rem; font-size: 1.4rem; }

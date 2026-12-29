@@ -29,7 +29,7 @@ public sealed class PluginTests : IAsyncLifetime
         _store.SetApiKey(FakeMangarr.ApiKey);
         _client = new MangarrClient(() => _configuration, _store);
         _accounts = new AccountService(_client, _store, () => _configuration, NullLogger<AccountService>.Instance);
-        _mangas = new MangaService(_accounts, new ConfirmationService(_accounts), NullLogger<MangaService>.Instance);
+        _mangas = new MangaService(_accounts, new ProgressService(_accounts, NullLogger<ProgressService>.Instance), NullLogger<MangaService>.Instance);
     }
 
     public async Task DisposeAsync()

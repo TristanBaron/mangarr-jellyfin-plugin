@@ -43,11 +43,7 @@ public sealed class ConfirmationService
         && (request.WorkId > 0 || (request.Metadata is { ModuleId: > 0 } && !string.IsNullOrEmpty(request.Metadata.Id)))
         && (!string.IsNullOrEmpty(request.Reason) || DateTime.UtcNow - request.CreatedAt.ToUniversalTime() > AutomaticAttempt);
 
-    public async Task<bool> CanConfirmAsync(JellyfinUser user, CancellationToken ct)
-    {
-        var status = await _accounts.CallAsync<AuthStatus>(user, HttpMethod.Get, "api/v1/auth/status", null, ct).ConfigureAwait(false);
-        return status.Account?.Permissions?.Any(Rights.Contains) == true;
-    }
+    public static bool IsAllowed(IReadOnlyCollection<string> permissions) => permissions.Any(Rights.Contains);
 
     /// <param name="query">Titre à chercher à la place de celui de la demande.</param>
     public async Task<CandidateList> CandidatesAsync(JellyfinUser user, long requestId, string? query, CancellationToken ct)
