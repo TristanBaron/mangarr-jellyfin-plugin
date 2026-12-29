@@ -80,8 +80,8 @@ public sealed class HomeSectionsService : IHostedService
         {
             var instance = plugin.GetType(PluginName + ".HomeScreenSectionsPlugin")?.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
             var configuration = Read(instance, "Configuration");
-            return Read(configuration, "Enabled") is true
-                && Read(configuration, "SectionSettings") is IEnumerable<object> sections
+            // « Enabled » n'est que le choix par défaut : une personne peut utiliser ce plugin sans lui, ou l'inverse.
+            return Read(configuration, "SectionSettings") is IEnumerable<object> sections
                 && sections.Any(s => Read(s, "SectionId") is string id && DiscoverService.Shelves.Any(shelf => SectionId(shelf) == id));
         }
         catch (Exception e) when (e is TargetInvocationException or AmbiguousMatchException)

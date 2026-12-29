@@ -30,7 +30,7 @@ namespace Jellyfin.Plugin.Mangarr.Tests
         [Theory]
         [InlineData(true, "Mangarr-popular", true)]
         [InlineData(true, "MyMedia", false)] // réglages pas encore enregistrés avec les rangées
-        [InlineData(false, "Mangarr-popular", false)]
+        [InlineData(false, "Mangarr-popular", true)] // « activé par défaut » décoché : chacun peut quand même l'utiliser
         public void SesReglagesNeServentQuUneFoisEnregistres(bool enabled, string section, bool expected)
         {
             HomeScreenSectionsPlugin.Instance = new HomeScreenSectionsPlugin

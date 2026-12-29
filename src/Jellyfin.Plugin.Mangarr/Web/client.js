@@ -17,7 +17,7 @@
     const SIGN_IN_DELAY = 10 * 60 * 1000; // durée de validité d'une demande dans Mangarr
 
     let page = null;
-    let access = { key: null, allowed: false, home: {}, homeSections: false };
+    let access = { key: null, time: 0, allowed: false, home: {}, homeSections: false };
     let searchRun = 0;
     let lastFocus = null;
 
@@ -287,14 +287,14 @@
     async function loadHome() {
         const key = access.key;
         home.key = key;
-        home.time = Date.now();
+        const started = home.time = Date.now();
         let shelves = [];
         try {
             shelves = await api('Discover');
         } catch {
             // L'accueil reste utilisable sans Mangarr : nouvel essai plus tard, sans message.
         }
-        if (access.key !== key) return;
+        if (access.key !== key || home.time !== started) return;
         for (const { section } of home.sections) section.remove();
         home.sections = shelves.map(shelf => {
             const mangas = shelf.items.map(manga => ({ ...manga, altTitles: [] }));
@@ -344,23 +344,47 @@
         home.key = null;
     }
 
+    /** Au retour sur l'accueil, les réglages ont pu changer sans que la page soit rechargée. */
+    async function refreshHomeSettings() {
+        const { key, time } = access;
+        if (!access.allowed || Date.now() - time < 3000) return;
+        access.time = Date.now();
+        try {
+            const me = await api('Me');
+            if (access.key !== key) return;
+            const changed = me.homeSections !== access.homeSections || Object.keys(me.home).join() !== Object.keys(access.home).join();
+            access.home = me.home;
+            access.homeSections = me.homeSections;
+            if (changed) home.key = null; // les rangées à demander ne sont plus les mêmes
+            syncHome();
+        } catch {
+            // Serveur injoignable : on garde les réglages connus.
+        }
+    }
+
     function syncHome() {
         const container = document.querySelector('.homePage:not(.hide) #homeTab .sections, .libraryPage:not(.hide) .homeSectionsContainer');
+        if (container && !home.shown) refreshHomeSettings();
+        home.shown = !!container;
         const active = access.homeSections || Object.keys(access.home).length > 0;
         if (!access.allowed || !active || document.documentElement.classList.contains('layout-tv')) {
             clearHome();
             return;
         }
         if (!container) return;
+        // Chaque personne peut se passer de Home Screen Sections : seules ses sections ont « data-page ».
+        const managed = access.homeSections && !!container.querySelector(':scope > [data-page]');
         // Aucune rangée activée : Mangarr n'est pas appelé, ce qui créerait un compte pour rien.
-        if (access.homeSections && !container.querySelector(':scope > [class*="Mangarr-"][data-page]')) {
+        if (managed ? !container.querySelector(':scope > [class*="Mangarr-"][data-page]') : !Object.keys(access.home).length) {
             for (const { section } of home.sections) section.remove();
             return;
         }
         if (home.key !== access.key || Date.now() - home.time > HOME_LIFETIME) loadHome();
-        if (!access.homeSections) {
+        if (!managed) {
+            const wanted = home.sections.filter(({ shelf }) => shelf in access.home);
+            for (const { shelf, section } of home.sections) if (!(shelf in access.home)) section.remove();
             // Tant que l'accueil est vide, il n'est pas encore construit : on attend ses premières sections.
-            if (home.sections.length && container.childElementCount) placeByOrder(container, home.sections);
+            if (wanted.length && container.childElementCount) placeByOrder(container, wanted);
             return;
         }
         for (const { shelf, section } of home.sections) {
@@ -985,7 +1009,7 @@
         const token = client?.accessToken?.();
         const key = token ? `${client.serverAddress()}|${token}` : null;
         if (key !== access.key) {
-            access = { key, allowed: false, home: {}, homeSections: false };
+            access = { key, time: Date.now(), allowed: false, home: {}, homeSections: false };
             hidePage();
             removeButtons();
             if (key) {
