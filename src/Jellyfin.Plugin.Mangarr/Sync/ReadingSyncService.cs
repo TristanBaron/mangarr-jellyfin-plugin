@@ -110,20 +110,23 @@ public sealed class ReadingSyncService : BackgroundService
         }
     }
 
-    private async Task ListenAsync(CancellationToken ct)
+    internal async Task ListenAsync(CancellationToken ct)
     {
         while (true)
         {
-            if (_sync.Enabled)
+            try
             {
-                try
+                if (_sync.Enabled)
                 {
                     await ListenOnceAsync(ct).ConfigureAwait(false);
                 }
-                catch (Exception e) when (!ct.IsCancellationRequested && e is MangarrException or IOException or HttpRequestException or OperationCanceledException)
-                {
-                    _logger.LogDebug(e, "Connexion aux événements de Mangarr interrompue");
-                }
+            }
+#pragma warning disable CA1031 // Une erreur imprévue ne doit pas arrêter l'écoute jusqu'au redémarrage de Jellyfin.
+            catch (Exception e) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
+            {
+                var expected = e is MangarrException or HttpRequestException or OperationCanceledException or IOException;
+                _logger.Log(expected ? LogLevel.Debug : LogLevel.Error, e, "Connexion aux événements de Mangarr interrompue");
             }
 
             await Task.Delay(Reconnect, ct).ConfigureAwait(false);

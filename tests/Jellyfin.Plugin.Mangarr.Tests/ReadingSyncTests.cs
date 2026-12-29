@@ -506,6 +506,23 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         Assert.Equal((4, false), _fake.Reads[("tom", 1)]);
     }
 
+    [Fact]
+    public async Task UnFichierDeComptesIllisibleNArretePasLEcoute()
+    {
+        var file = _file + ".illisible";
+        await File.WriteAllTextAsync(file, "{");
+        var store = new AccountStore(file);
+        using var client = new MangarrClient(() => _configuration, store);
+        var accounts = new AccountService(client, store, () => _configuration, NullLogger<AccountService>.Instance);
+        var sync = new ReadingSync(client, accounts, store, () => _configuration, _library, _time, NullLogger<ReadingSync>.Instance);
+        using var service = new ReadingSyncService(sync, null!, client, null!, null!, null!, null!, NullLogger<ReadingSyncService>.Instance);
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+        // Seul l'arrêt de Jellyfin met fin à l'écoute.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ListenAsync(stop.Token));
+        File.Delete(file);
+    }
+
     /// <summary>Lie un compte déjà utilisé, dont Mangarr connaît la lecture.</summary>
     private async Task LinkAsync(JellyfinUser user)
     {
