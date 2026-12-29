@@ -93,12 +93,16 @@ public sealed class ReadingSyncTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(10, true)]
-    [InlineData(9, true)] // deux pages côte à côte
-    [InlineData(8, false)]
-    public async Task LaFinDuChapitreLeTermine(int last, bool completed)
+    [InlineData(9, 10, true)]
+    [InlineData(7, 9, true)] // deux pages côte à côte
+    [InlineData(8, 9, false)] // une seule page affichée
+    [InlineData(9, 9, false)] // chapitre rouvert là où il en était
+    [InlineData(6, 8, false)]
+    public async Task LaFinDuChapitreLeTermine(int before, int last, bool completed)
     {
+        _sync.OnPage(Tom, One, before);
         _sync.OnPage(Tom, One, last);
+        _sync.OnPage(Tom, One, last); // signe régulier du lecteur
         _sync.OnClosed(Tom, One);
         await _sync.RunAsync(default);
 

@@ -97,7 +97,8 @@ public sealed class ReadingSync
         {
             var key = (user.Id, book.Id);
             var before = _open.GetValueOrDefault(key);
-            _open[key] = new Opened(page, _time.GetUtcNow());
+            var pair = before is null ? false : before.Page == page ? before.Pair : (page - before.Page) % 2 == 0;
+            _open[key] = new Opened(page, _time.GetUtcNow(), pair);
 
             // Ouvrir un chapitre sans tourner de page ne dit rien, et ne doit pas faire perdre la page enregistrée.
             var turned = page > 1 || before is { Page: > 1 };
@@ -125,7 +126,7 @@ public sealed class ReadingSync
             _open.Remove(key, out var opened);
             var waiting = _local.GetValueOrDefault(key);
             // La page déjà envoyée ne l'est pas une seconde fois : la personne a pu continuer ailleurs, lecteur resté ouvert.
-            _local[key] = new LocalChange(user, book, waiting?.Page, waiting?.Read, _time.GetUtcNow(), opened?.Page ?? 0, waiting?.Tries ?? 0);
+            _local[key] = new LocalChange(user, book, waiting?.Page, waiting?.Read, _time.GetUtcNow(), opened is { Pair: true } ? opened.Page : 0, waiting?.Tries ?? 0);
         }
     }
 
@@ -584,11 +585,12 @@ public sealed class ReadingSync
 
     private static string ChapterPath(long chapter) => "api/v1/read/chapters/" + chapter.ToString(CultureInfo.InvariantCulture);
 
-    private sealed record Opened(int Page, DateTimeOffset At);
+    /// <param name="Pair">Les pages défilent deux par deux : le lecteur en affiche deux côte à côte.</param>
+    private sealed record Opened(int Page, DateTimeOffset At, bool Pair);
 
     /// <param name="Page">Page à envoyer.</param>
     /// <param name="Read">Choix de la personne : lu ou non lu.</param>
-    /// <param name="Closed">Le lecteur est fermé, sur cette page (0 si elle est inconnue).</param>
+    /// <param name="Closed">Le lecteur est fermé, sur cette page s'il en affichait deux côte à côte, sinon 0.</param>
     /// <param name="Tries">Nombre d'envois refusés.</param>
     /// <param name="Renumbered">Déjà renvoyé une fois après un chapitre introuvable.</param>
     private sealed record LocalChange(JellyfinUser User, LocalBook Book, int? Page, bool? Read, DateTimeOffset Due, int? Closed = null, int Tries = 0, bool Renumbered = false);
