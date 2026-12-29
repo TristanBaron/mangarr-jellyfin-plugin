@@ -282,7 +282,8 @@
         updates: 'Mangas mis à jour récemment'
     };
     const HOME_LIFETIME = 15 * 60 * 1000;
-    const home = { key: null, time: 0, sections: [] };
+    const HOME_RETRY = 60 * 1000;
+    const home = { key: null, owner: null, time: 0, sections: [] };
 
     async function loadHome() {
         const key = access.key;
@@ -292,9 +293,16 @@
         try {
             shelves = await api('Discover');
         } catch {
-            // L'accueil reste utilisable sans Mangarr : nouvel essai plus tard, sans message.
+            // L'accueil reste utilisable sans Mangarr : on garde les rangées de la personne et on réessaie bientôt, sans message.
+            if (access.key !== key || home.time !== started) return;
+            if (home.owner !== key) clearHome();
+            home.key = key;
+            home.time = Date.now() - HOME_LIFETIME + HOME_RETRY;
+            setTimeout(syncHome, HOME_RETRY + 1000);
+            return;
         }
         if (access.key !== key || home.time !== started) return;
+        home.owner = key;
         for (const { section } of home.sections) section.remove();
         home.sections = shelves.map(shelf => {
             const mangas = shelf.items.map(manga => ({ ...manga, altTitles: [] }));
