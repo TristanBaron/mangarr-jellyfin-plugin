@@ -260,6 +260,43 @@ public sealed class ReadingSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UnLienRompuNePerdPasLaLecture()
+    {
+        var index = _fake.Users.FindIndex(u => u.Name == "tom");
+        _fake.Users[index] = _fake.Users[index] with { Password = "change" };
+        _library.States[(Tom.Id, One.Id)] = new ReadState(true, 0);
+        _library.States[(Tom.Id, Two.Id)] = new ReadState(true, 0);
+        _sync.OnMarked(Tom, One, true);
+        await _sync.RunAsync(default);
+        _sync.OnMarked(Tom, Two, true); // le lien est maintenant connu comme rompu
+        await _sync.RunAsync(default);
+
+        await _accounts.RepairAsync(Tom, default);
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+
+        Assert.True(_fake.Reads[("tom", 1)].Completed);
+        Assert.True(_fake.Reads[("tom", 2)].Completed);
+        Assert.True(_library.States[(Tom.Id, One.Id)].Completed);
+        Assert.True(_library.States[(Tom.Id, Two.Id)].Completed);
+    }
+
+    [Fact]
+    public async Task UnCompteDesactiveNePerdPasLaLecture()
+    {
+        _fake.Disabled.Add("tom");
+        _library.States[(Tom.Id, One.Id)] = new ReadState(true, 0);
+        _sync.OnMarked(Tom, One, true);
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+        Assert.True(_library.States[(Tom.Id, One.Id)].Completed);
+
+        _fake.Disabled.Clear();
+        await LaterAsync(31);
+        Assert.True(_fake.Reads[("tom", 1)].Completed);
+    }
+
+    [Fact]
     public async Task UnChapitreAbimeNeBloquePasLesAutres()
     {
         _fake.DamagedChapter = 1;

@@ -284,9 +284,15 @@ public sealed class ReadingSync
 
             _library.Save(change.User, change.Book, state.State, change.Page is null && change.Read is null ? null : _time.GetUtcNow().UtcDateTime);
         }
-        catch (MangarrException e) when (e.Status >= 500)
+        catch (MangarrException e) when (e.Status >= 500 || e.Status is 401 or 403 or 409)
         {
-            Postponed(e);
+            // Panne ou compte refusé : tant que le changement attend, la copie ne remet pas l'ancien état dans Jellyfin.
+            // Un compte à réparer se voit déjà dans les réglages : inutile de le répéter à chaque essai.
+            if (!e.Code.StartsWith("account_", StringComparison.Ordinal))
+            {
+                Postponed(e);
+            }
+
             var delay = TimeSpan.FromTicks(Math.Min(Retry.Ticks << Math.Min(change.Tries, 10), LongestRetry.Ticks));
             lock (_lock)
             {
@@ -301,9 +307,7 @@ public sealed class ReadingSync
                 _index.Forget(change.Book);
             }
 
-            // Un compte à lier ou à réparer se voit déjà dans les réglages : inutile de le répéter à chaque page.
-            var level = e.Code.StartsWith("account_", StringComparison.Ordinal) ? LogLevel.Debug : LogLevel.Warning;
-            _logger.Log(level, e, "La lecture de {User} n'a pas pu être envoyée à Mangarr", change.User.Name);
+            _logger.LogWarning(e, "La lecture de {User} n'a pas pu être envoyée à Mangarr", change.User.Name);
         }
     }
 

@@ -80,7 +80,7 @@ Une page tournée dans Jellyfin arrive dans Mangarr, donc dans les applications 
 - Seuls les fichiers CBZ sont suivis, pour les utilisateurs autorisés qui ont déjà un compte Mangarr.
 - À l'activation, l'état connu de Mangarr remplace celui de Jellyfin : un chapitre marqué lu seulement dans Jellyfin redevient non lu.
 - Ensuite, la lecture la plus récente l'emporte. Un chapitre terminé le reste, sauf si la personne le marque non lu.
-- Si Mangarr ne répond pas, les pages lues dans Jellyfin sont envoyées dès son retour, tant que Jellyfin n'a pas redémarré entre-temps.
+- Si Mangarr ne répond pas ou refuse le compte, les pages lues dans Jellyfin sont envoyées dès que tout est rétabli, tant que Jellyfin n'a pas redémarré entre-temps.
 
 ## Se connecter à Mangarr avec Jellyfin
 

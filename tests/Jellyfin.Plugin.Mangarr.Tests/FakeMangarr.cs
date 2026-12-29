@@ -58,6 +58,9 @@ public sealed class FakeMangarr : IAsyncDisposable
     /// <summary>Chapitre dont l'archive est abîmée : ses pages ne se chargent jamais.</summary>
     public long DamagedChapter { get; set; }
 
+    /// <summary>Comptes désactivés dans Mangarr.</summary>
+    public HashSet<string> Disabled { get; } = [];
+
     public int MissingChapters { get; set; } = 6;
 
     public int SeriesCalls { get; private set; }
@@ -130,6 +133,11 @@ public sealed class FakeMangarr : IAsyncDisposable
             if (found is null)
             {
                 return Error(c, 401, "invalid credentials");
+            }
+
+            if (Disabled.Contains(found.Name))
+            {
+                return Error(c, 403, "account disabled");
             }
 
             var token = Guid.NewGuid().ToString("N");
