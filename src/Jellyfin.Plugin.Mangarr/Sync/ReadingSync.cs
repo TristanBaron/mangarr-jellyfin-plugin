@@ -290,8 +290,8 @@ public sealed class ReadingSync
             }
 
             var state = await StateAsync(change.User, chapter, ct).ConfigureAwait(false);
-            // Avec deux pages côte à côte, le lecteur s'arrête à l'avant-dernière.
-            var finished = state.Pages > 2 && change.Closed == state.Pages - 1;
+            // Avec deux pages côte à côte, le lecteur s'arrête à l'avant-dernière. Avec une seule en tout, il n'y a rien à tourner.
+            var finished = change.Closed is { } last && (state.Pages == 1 || (state.Pages > 2 && last == state.Pages - 1));
             if ((finished ? state.Pages : change.Page) is { } page && page <= state.Pages && !IsOutdated(change, page, state))
             {
                 var completed = page == state.Pages;

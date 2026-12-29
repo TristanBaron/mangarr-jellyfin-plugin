@@ -55,6 +55,9 @@ public sealed class FakeMangarr : IAsyncDisposable
 
     public bool Down { get; set; }
 
+    /// <summary>Nombre de pages de chaque chapitre dans le lecteur de Mangarr.</summary>
+    public int Pages { get; set; } = 10;
+
     /// <summary>Chapitre dont l'archive est abîmée : ses pages ne se chargent jamais.</summary>
     public long DamagedChapter { get; set; }
 
@@ -276,13 +279,13 @@ public sealed class FakeMangarr : IAsyncDisposable
                 Reads.TryGetValue(key, out var read);
                 if (parts.Length == 6)
                 {
-                    return c.Response.WriteAsJsonAsync(new { pages = Enumerable.Range(1, 10).Select(number => new { number }), progress = new { page = read.Page, completed = read.Completed } });
+                    return c.Response.WriteAsJsonAsync(new { pages = Enumerable.Range(1, Pages).Select(number => new { number }), progress = new { page = read.Page, completed = read.Completed } });
                 }
 
                 if (parts[6] == "progress")
                 {
                     var turned = (int)body!["page"]!;
-                    Reads[key] = read.Completed ? read : (turned, turned >= 10);
+                    Reads[key] = read.Completed ? read : (turned, turned >= Pages);
                 }
                 else if ((bool)body!["read"]!)
                 {

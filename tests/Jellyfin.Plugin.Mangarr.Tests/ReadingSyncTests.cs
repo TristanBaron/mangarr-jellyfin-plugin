@@ -111,6 +111,19 @@ public sealed class ReadingSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UnChapitreDUneSeulePageEstTermineALaFermeture()
+    {
+        _fake.Pages = 1;
+
+        _sync.OnPage(Tom, One, 1); // aucune page à tourner
+        _sync.OnClosed(Tom, One);
+        await _sync.RunAsync(default);
+
+        Assert.Equal((1, true), _fake.Reads[("tom", 1)]);
+        Assert.Equal(new ReadState(true, 0), _library.States[(Tom.Id, One.Id)]);
+    }
+
+    [Fact]
     public async Task UnChapitreTermineLeResteQuandOnLeRelit()
     {
         _fake.Reads[("tom", 1)] = (10, true);
