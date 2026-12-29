@@ -36,7 +36,9 @@ public sealed class LocalLibrary : ILocalLibrary
     private readonly ILibraryManager _library;
     private readonly IUserManager _users;
     private readonly IUserDataManager _userData;
-    private volatile IReadOnlyList<LocalBook>? _books;
+    private readonly Lock _lock = new();
+    private IReadOnlyList<LocalBook>? _books;
+    private int _version;
 
     public LocalLibrary(ILibraryManager library, IUserManager users, IUserDataManager userData)
     {
@@ -51,13 +53,44 @@ public sealed class LocalLibrary : ILocalLibrary
             ? new LocalBook(item.Id, path.Replace('\\', '/'))
             : null;
 
-    public void Forget() => _books = null;
+    public void Forget()
+    {
+        lock (_lock)
+        {
+            _books = null;
+            _version++;
+        }
+    }
 
     public IEnumerable<JellyfinUser> Users() => _users.GetUsers().Select(u => new JellyfinUser(u.Id, u.Username));
 
-    public IReadOnlyList<LocalBook> Books() => _books ??= _library
-        .GetItemList(new InternalItemsQuery { IncludeItemTypes = [BaseItemKind.Book], Recursive = true })
-        .Select(ToBook).OfType<LocalBook>().ToList();
+    public IReadOnlyList<LocalBook> Books()
+    {
+        int version;
+        lock (_lock)
+        {
+            if (_books is { } known)
+            {
+                return known;
+            }
+
+            version = _version;
+        }
+
+        var books = _library
+            .GetItemList(new InternalItemsQuery { IncludeItemTypes = [BaseItemKind.Book], Recursive = true })
+            .Select(ToBook).OfType<LocalBook>().ToList();
+        lock (_lock)
+        {
+            // Un livre ajouté pendant la requête peut manquer : la liste sert cette fois, sans être gardée.
+            if (version == _version)
+            {
+                _books = books;
+            }
+        }
+
+        return books;
+    }
 
     public ReadState State(JellyfinUser user, LocalBook book)
     {
