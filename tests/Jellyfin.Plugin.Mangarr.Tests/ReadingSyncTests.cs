@@ -462,6 +462,46 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         Assert.True(_fake.Reads[("tom", 101)].Completed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // lecteur fermé pendant la panne
+    public async Task UnePageEnvoyeeEnRetardNEffacePasUneLecturePlusRecente(bool closed)
+    {
+        _fake.Reads[("tom", 1)] = (2, false);
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+
+        _fake.Down = true;
+        _sync.OnPage(Tom, One, 4);
+        await _sync.RunAsync(default);
+        _fake.Down = false;
+        _fake.Reads[("tom", 1)] = (8, false); // lu sur le téléphone, qui joint encore Mangarr
+        if (closed)
+        {
+            _sync.OnClosed(Tom, One);
+        }
+
+        await LaterAsync(31);
+        Assert.Equal((8, false), _fake.Reads[("tom", 1)]);
+        Assert.Equal(new ReadState(false, 8), _library.States[(Tom.Id, One.Id)]);
+    }
+
+    [Fact]
+    public async Task UnePageEnvoyeeEnRetardRemplaceLAnciennePage()
+    {
+        _fake.Reads[("tom", 1)] = (8, false);
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+
+        _fake.Down = true;
+        _sync.OnPage(Tom, One, 4); // retour en arrière voulu
+        await _sync.RunAsync(default);
+        _fake.Down = false;
+        await LaterAsync(31);
+
+        Assert.Equal((4, false), _fake.Reads[("tom", 1)]);
+    }
+
     /// <summary>Lie un compte déjà utilisé, dont Mangarr connaît la lecture.</summary>
     private async Task LinkAsync(JellyfinUser user)
     {

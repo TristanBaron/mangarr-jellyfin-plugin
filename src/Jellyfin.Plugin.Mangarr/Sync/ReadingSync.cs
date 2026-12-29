@@ -39,6 +39,10 @@ public sealed class ReadingSync
     private readonly Dictionary<(Guid User, Guid Book), LocalChange> _local = [];
     private readonly Dictionary<(long User, long Series), RemoteChange> _remote = [];
     private readonly Dictionary<Guid, LocalBook> _added = [];
+
+    // Dernière page connue de Mangarr, seulement pour les chapitres commencés. Lue et écrite par RunAsync seul.
+    private readonly Dictionary<(Guid User, Guid Book), int> _pages = [];
+    private bool _pagesKnown;
     private DateTimeOffset _addedDue;
     private DateTimeOffset? _fullDue;
     private int _fullTries;
@@ -103,7 +107,7 @@ public sealed class ReadingSync
             }
 
             var waiting = _local.GetValueOrDefault(key);
-            _local[key] = new LocalChange(user, book, turned ? page : waiting?.Page, turned ? null : waiting?.Read, _time.GetUtcNow());
+            _local[key] = new LocalChange(user, book, turned ? page : waiting?.Page, turned ? null : waiting?.Read, _time.GetUtcNow(), Tries: turned ? 0 : waiting?.Tries ?? 0);
         }
     }
 
@@ -121,7 +125,7 @@ public sealed class ReadingSync
             _open.Remove(key, out var opened);
             var waiting = _local.GetValueOrDefault(key);
             // La page déjà envoyée ne l'est pas une seconde fois : la personne a pu continuer ailleurs, lecteur resté ouvert.
-            _local[key] = new LocalChange(user, book, waiting?.Page, waiting?.Read, _time.GetUtcNow(), opened?.Page ?? 0);
+            _local[key] = new LocalChange(user, book, waiting?.Page, waiting?.Read, _time.GetUtcNow(), opened?.Page ?? 0, waiting?.Tries ?? 0);
         }
     }
 
@@ -287,13 +291,14 @@ public sealed class ReadingSync
             var state = await StateAsync(change.User, chapter, ct).ConfigureAwait(false);
             // Avec deux pages côte à côte, le lecteur s'arrête à l'avant-dernière.
             var finished = state.Pages > 2 && change.Closed == state.Pages - 1;
-            if ((finished ? state.Pages : change.Page) is { } page && page <= state.Pages)
+            if ((finished ? state.Pages : change.Page) is { } page && page <= state.Pages && !IsOutdated(change, page, state))
             {
                 var completed = page == state.Pages;
                 await _accounts.CallAsync<NoContent>(change.User, HttpMethod.Put, path + "/progress", new { page, completed }, ct).ConfigureAwait(false);
                 state = state with { State = state.State.Completed || completed ? new ReadState(true, 0) : new ReadState(false, page) };
             }
 
+            Remember(change.User, change.Book, state.State);
             _library.Save(change.User, change.Book, state.State, change.Page is null && change.Read is null ? null : _time.GetUtcNow().UtcDateTime);
         }
         catch (MangarrException e) when (e.Status >= 500 || e.Status is 401 or 403 or 409)
@@ -333,6 +338,23 @@ public sealed class ReadingSync
         }
     }
 
+    /// <summary>Une page gardée pendant une panne ne remplace pas ce qui a été lu ailleurs depuis. Finir un chapitre compte toujours.</summary>
+    private bool IsOutdated(LocalChange change, int page, (ReadState State, int Pages) current) =>
+        change.Tries > 0 && _pagesKnown && page < current.Pages && current.State.Page != page
+        && current.State.Page != _pages.GetValueOrDefault((change.User.Id, change.Book.Id));
+
+    private void Remember(JellyfinUser user, LocalBook book, ReadState state)
+    {
+        if (state.Page > 0)
+        {
+            _pages[(user.Id, book.Id)] = state.Page;
+        }
+        else
+        {
+            _pages.Remove((user.Id, book.Id));
+        }
+    }
+
     private void SendLater(LocalChange change)
     {
         lock (_lock)
@@ -358,7 +380,11 @@ public sealed class ReadingSync
                 if (books.Count > 0)
                 {
                     var state = await StateAsync(user, chapter, ct).ConfigureAwait(false);
-                    books.ForEach(b => _library.Save(user, b, state.State, _time.GetUtcNow().UtcDateTime));
+                    books.ForEach(b =>
+                    {
+                        Remember(user, b, state.State);
+                        _library.Save(user, b, state.State, _time.GetUtcNow().UtcDateTime);
+                    });
                 }
             }
 
@@ -422,6 +448,7 @@ public sealed class ReadingSync
             }
 
             _index.Clear();
+            _pagesKnown = false;
             var filled = linked.Values.Where(IsFresh).Select(u => u.Id).ToHashSet();
             var series = await _index.SeriesOfAsync(_library.Books(), ct).ConfigureAwait(false);
             foreach (var one in series)
@@ -435,6 +462,7 @@ public sealed class ReadingSync
             }
 
             _fullTries = 0;
+            _pagesKnown = true;
             _logger.LogInformation("Progression de lecture synchronisée avec Mangarr : {Series} séries, {Users} personnes", series.Count, linked.Count);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
@@ -479,6 +507,7 @@ public sealed class ReadingSync
 
                 foreach (var book in books.Where(b => !IsOpen(user, b)))
                 {
+                    Remember(user, book, state);
                     _library.Save(user, book, state, read?.ReadAt?.UtcDateTime ?? (only is null ? null : _time.GetUtcNow().UtcDateTime));
                 }
             }
