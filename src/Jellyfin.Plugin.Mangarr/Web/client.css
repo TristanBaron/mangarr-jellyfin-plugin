@@ -150,8 +150,6 @@
 /* Sections de l'accueil et de la recherche : tailles, marges et couleurs viennent de Jellyfin et du thème. */
 .mgr-native { margin-bottom: 1em; }
 .mgr-home { width: 100%; min-width: 0; }
-/* Même espacement que les sections de KefinTweaks quand il gère l'accueil. */
-.homeSectionsContainer:has(> [data-section-id]) > .mgr-home .sectionTitle { margin-top: 0 !important; margin-bottom: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; }
 .jellyseerr-section > .mgr-native { margin-top: 1em; }
 /* Sans boîte propre : Jellyfin place ainsi ses flèches par rapport à la section, à hauteur du titre. */
 .mgr-native-results { display: contents; }

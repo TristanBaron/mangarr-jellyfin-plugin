@@ -297,7 +297,8 @@
         home.sections = shelves.map(shelf => {
             const mangas = shelf.items.map(manga => ({ ...manga, altTitles: [] }));
             return el('div', { class: 'verticalSection emby-scroller-container mgr-home', 'data-category': 'none' },
-                el('h2', { class: 'sectionTitle sectionTitle-cards focuscontainer-x padded-left padded-right' }, SHELVES[shelf.id]),
+                el('div', { class: 'sectionTitleContainer sectionTitleContainer-cards padded-left' },
+                    el('h2', { class: 'sectionTitle sectionTitle-cards' }, SHELVES[shelf.id])),
                 nativeRow(mangas.map(nativeCard)));
         });
         syncHome();
