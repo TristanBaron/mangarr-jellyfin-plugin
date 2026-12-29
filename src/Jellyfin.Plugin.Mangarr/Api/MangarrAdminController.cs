@@ -173,7 +173,7 @@ public class MangarrAdminController : ApiBase
 
         await (operation switch
         {
-            "link" => _accounts.LinkExistingAsync(user, ct),
+            "link" => _accounts.LinkExistingAsync(user, Users.GetUsers().Select(u => u.Id).ToHashSet(), ct),
             "separate" => _accounts.CreateSeparateAsync(user, ct),
             _ => _accounts.RepairAsync(user, ct)
         }).ConfigureAwait(false);

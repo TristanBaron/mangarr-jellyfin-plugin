@@ -69,6 +69,12 @@ public sealed class AccountStore
         }
     }
 
+    /// <summary>Retire les liens vers ce compte dont l'utilisateur n'existe plus dans Jellyfin.</summary>
+    public void Release(long mangarrUserId, IReadOnlySet<Guid> existing) => Change(d => d with
+    {
+        Accounts = d.Accounts.Where(a => a.Value.MangarrUserId != mangarrUserId || existing.Contains(a.Key)).ToDictionary()
+    });
+
     public void Set(Guid userId, MangarrAccount? account) => Change(d =>
     {
         var accounts = new Dictionary<Guid, MangarrAccount>(d.Accounts);

@@ -82,32 +82,34 @@ public sealed partial class AccountService
     }
 
     /// <summary>Lie le compte existant du même nom, en remplaçant son mot de passe. Refusé pour un administrateur Mangarr.</summary>
-    public Task LinkExistingAsync(JellyfinUser user, CancellationToken ct) => LockedAsync(user, async () =>
+    /// <param name="existing">Tous les utilisateurs de Jellyfin : le lien d'une personne supprimée ne bloque pas le compte.</param>
+    public Task LinkExistingAsync(JellyfinUser user, IReadOnlySet<Guid> existing, CancellationToken ct) => LockedAsync(user, async () =>
     {
         if (_store.Get(user.Id) is not { State: AccountState.Conflict } conflict)
         {
             throw new MangarrException(409, "no_conflict", "Il n'y a pas de compte à lier pour cet utilisateur.");
         }
 
-        var existing = Find(await UsersAsync(ct).ConfigureAwait(false), conflict.Username);
-        if (existing is null)
+        var account = Find(await UsersAsync(ct).ConfigureAwait(false), conflict.Username);
+        if (account is null)
         {
             _store.Set(user.Id, null); // le compte gênant a disparu : il sera créé à la prochaine utilisation
             return;
         }
 
         var groups = await _client.AdminAsync<List<MangarrGroup>>(HttpMethod.Get, "api/v1/groups", null, ct).ConfigureAwait(false);
-        if (groups.Find(g => g.Id == existing.GroupId) is not { IsAdmins: false })
+        if (groups.Find(g => g.Id == account.GroupId) is not { IsAdmins: false })
         {
             throw new MangarrException(409, "admin_account", "Ce compte est administrateur de Mangarr. Crée plutôt un compte séparé.");
         }
 
-        if (_store.IsLinkedToOther(existing.Id, user.Id))
+        _store.Release(account.Id, existing);
+        if (_store.IsLinkedToOther(account.Id, user.Id))
         {
             throw new MangarrException(409, "already_linked", "Ce compte est déjà lié à un autre utilisateur Jellyfin.");
         }
 
-        await ResetPasswordAsync(user, existing, ct).ConfigureAwait(false);
+        await ResetPasswordAsync(user, account, ct).ConfigureAwait(false);
     }, ct);
 
     /// <summary>Crée un compte distinct quand le nom est déjà pris.</summary>

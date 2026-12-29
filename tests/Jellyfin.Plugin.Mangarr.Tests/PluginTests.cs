@@ -17,6 +17,8 @@ public sealed class PluginTests : IAsyncLifetime
     private readonly PluginConfiguration _configuration = new() { GroupId = 2 };
     private FakeMangarr _fake = null!;
     private AccountStore _store = null!;
+    private static readonly HashSet<Guid> Known = [Tom.Id, Lea.Id, Patron.Id];
+
     private MangarrClient _client = null!;
     private AccountService _accounts = null!;
     private MangaService _mangas = null!;
@@ -83,7 +85,7 @@ public sealed class PluginTests : IAsyncLifetime
     public async Task UnAdministrateurMangarrNePeutPasEtreLie()
     {
         await Assert.ThrowsAsync<MangarrException>(() => _mangas.RequestsAsync(Patron, default));
-        var error = await Assert.ThrowsAsync<MangarrException>(() => _accounts.LinkExistingAsync(Patron, default));
+        var error = await Assert.ThrowsAsync<MangarrException>(() => _accounts.LinkExistingAsync(Patron, Known, default));
 
         Assert.Equal("admin_account", error.Code);
         Assert.Equal("motdepasse-patron", _fake.Users[0].Password);
@@ -98,7 +100,7 @@ public sealed class PluginTests : IAsyncLifetime
     {
         _fake.Users.Add(new(7, "TOM", "ancien-mot-de-passe", 2));
         await Assert.ThrowsAsync<MangarrException>(() => _mangas.RequestsAsync(Tom, default));
-        await _accounts.LinkExistingAsync(Tom, default);
+        await _accounts.LinkExistingAsync(Tom, Known, default);
         await _mangas.RequestAsync(Tom, 5, "a", null, default);
 
         Assert.Equal("TOM", _fake.Requests.Single().User);
@@ -106,8 +108,22 @@ public sealed class PluginTests : IAsyncLifetime
         // Un second utilisateur Jellyfin dont le nom donne le même compte ne peut pas le prendre.
         var other = new JellyfinUser(Guid.NewGuid(), "Tom");
         await Assert.ThrowsAsync<MangarrException>(() => _mangas.RequestsAsync(other, default));
-        var error = await Assert.ThrowsAsync<MangarrException>(() => _accounts.LinkExistingAsync(other, default));
+        var error = await Assert.ThrowsAsync<MangarrException>(() => _accounts.LinkExistingAsync(other, Known, default));
         Assert.Equal("already_linked", error.Code);
+    }
+
+    [Fact]
+    public async Task UnePersonneRecreeeDansJellyfinRetrouveSonCompte()
+    {
+        await _mangas.RequestsAsync(Tom, default);
+        var again = new JellyfinUser(Guid.NewGuid(), Tom.Name);
+        await Assert.ThrowsAsync<MangarrException>(() => _mangas.RequestsAsync(again, default));
+
+        await _accounts.LinkExistingAsync(again, new HashSet<Guid> { again.Id }, default);
+        await _mangas.RequestsAsync(again, default);
+
+        Assert.Equal(_fake.Users[1].Id, _store.Get(again.Id)!.MangarrUserId);
+        Assert.Null(_store.Get(Tom.Id)); // l'ancien lien est retiré
     }
 
     [Fact]
