@@ -178,12 +178,12 @@ public sealed partial class AccountService
         users.Find(u => string.Equals(u.Username, name, StringComparison.OrdinalIgnoreCase));
 
     // Le nom est vérifié aussi : après une réinstallation de Mangarr, le même numéro peut désigner quelqu'un d'autre.
-    private static bool IsSame(MangarrUser user, MangarrAccount account) =>
+    public static bool IsSame(MangarrUser user, MangarrAccount account) =>
         user.Id == account.MangarrUserId && string.Equals(user.Username, account.Username, StringComparison.OrdinalIgnoreCase);
 
     private static string NewPassword() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
-    private Task<List<MangarrUser>> UsersAsync(CancellationToken ct) =>
+    public Task<List<MangarrUser>> UsersAsync(CancellationToken ct) =>
         _client.AdminAsync<List<MangarrUser>>(HttpMethod.Get, UsersPath, null, ct);
 
     private async Task LockedAsync(JellyfinUser user, Func<Task> action, CancellationToken ct)

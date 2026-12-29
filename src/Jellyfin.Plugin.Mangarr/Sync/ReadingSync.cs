@@ -14,6 +14,7 @@ namespace Jellyfin.Plugin.Mangarr.Sync;
 public sealed class ReadingSync
 {
     private static readonly TimeSpan Retry = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan UsersFresh = TimeSpan.FromMinutes(1);
 
     // Une application envoie chaque page : on attend une courte pause pour n'écrire que la dernière.
     private static readonly TimeSpan RemotePause = TimeSpan.FromSeconds(2);
@@ -37,6 +38,7 @@ public sealed class ReadingSync
     private readonly Dictionary<Guid, LocalBook> _added = [];
     private DateTimeOffset _addedDue;
     private DateTimeOffset? _fullDue;
+    private (DateTimeOffset At, List<MangarrUser> Users)? _users;
 
     public ReadingSync(
         MangarrClient client,
@@ -160,6 +162,7 @@ public sealed class ReadingSync
         lock (_lock)
         {
             _fullDue = _time.GetUtcNow();
+            _users = null;
         }
     }
 
@@ -217,6 +220,33 @@ public sealed class ReadingSync
         return linked;
     }
 
+    /// <summary>Personnes liées dont le compte est toujours le leur : après une réinstallation, Mangarr redonne les mêmes numéros à d'autres.</summary>
+    private async Task<Dictionary<long, JellyfinUser>> VerifiedAsync(CancellationToken ct)
+    {
+        var linked = Linked();
+        if (linked.Count == 0)
+        {
+            return linked;
+        }
+
+        List<MangarrUser>? users;
+        lock (_lock)
+        {
+            users = _users is { } known && _time.GetUtcNow() - known.At < UsersFresh ? known.Users : null;
+        }
+
+        if (users is null)
+        {
+            users = await _accounts.UsersAsync(ct).ConfigureAwait(false);
+            lock (_lock)
+            {
+                _users = (_time.GetUtcNow(), users);
+            }
+        }
+
+        return linked.Where(l => _store.Get(l.Value.Id) is { } account && users.Exists(u => AccountService.IsSame(u, account))).ToDictionary();
+    }
+
     private async Task SendAsync(LocalChange change, CancellationToken ct)
     {
         try
@@ -272,7 +302,7 @@ public sealed class ReadingSync
 
     private async Task ReceiveAsync(long mangarrUserId, long seriesId, HashSet<long> chapters, CancellationToken ct)
     {
-        if (!Linked().TryGetValue(mangarrUserId, out var user))
+        if (!(await VerifiedAsync(ct).ConfigureAwait(false)).TryGetValue(mangarrUserId, out var user))
         {
             return;
         }
@@ -315,7 +345,7 @@ public sealed class ReadingSync
 
         try
         {
-            var linked = Linked();
+            var linked = await VerifiedAsync(ct).ConfigureAwait(false);
             foreach (var series in linked.Count == 0 ? [] : await _index.SeriesOfAsync(books, ct).ConfigureAwait(false))
             {
                 await CopyAsync(series, linked, null, ct).ConfigureAwait(false);
@@ -341,14 +371,14 @@ public sealed class ReadingSync
             _fullDue = null;
         }
 
-        var linked = Linked();
-        if (linked.Count == 0)
-        {
-            return;
-        }
-
         try
         {
+            var linked = await VerifiedAsync(ct).ConfigureAwait(false);
+            if (linked.Count == 0)
+            {
+                return;
+            }
+
             _index.Clear();
             var series = await _index.SeriesOfAsync(_library.Books(), ct).ConfigureAwait(false);
             foreach (var one in series)

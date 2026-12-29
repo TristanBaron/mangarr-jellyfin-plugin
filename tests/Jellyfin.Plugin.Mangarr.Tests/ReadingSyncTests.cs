@@ -21,6 +21,7 @@ public sealed class ReadingSyncTests : IAsyncLifetime
     private readonly Library _library = new();
     private FakeMangarr _fake = null!;
     private MangarrClient _client = null!;
+    private AccountStore _store = null!;
     private AccountService _accounts = null!;
     private ReadingSync _sync = null!;
 
@@ -30,11 +31,11 @@ public sealed class ReadingSyncTests : IAsyncLifetime
     {
         _fake = await FakeMangarr.StartAsync();
         _configuration.MangarrUrl = _fake.Url;
-        var store = new AccountStore(_file);
-        store.SetApiKey(FakeMangarr.ApiKey);
-        _client = new MangarrClient(() => _configuration, store);
-        _accounts = new AccountService(_client, store, () => _configuration, NullLogger<AccountService>.Instance);
-        _sync = new ReadingSync(_client, _accounts, store, () => _configuration, _library, _time, NullLogger<ReadingSync>.Instance);
+        _store = new AccountStore(_file);
+        _store.SetApiKey(FakeMangarr.ApiKey);
+        _client = new MangarrClient(() => _configuration, _store);
+        _accounts = new AccountService(_client, _store, () => _configuration, NullLogger<AccountService>.Instance);
+        _sync = new ReadingSync(_client, _accounts, _store, () => _configuration, _library, _time, NullLogger<ReadingSync>.Instance);
         await _accounts.VerifiedAsync(Tom, default);
     }
 
@@ -241,6 +242,23 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         Assert.Equal(string.Empty, _sync.Signature());
     }
 
+    [Fact]
+    public async Task LeCompteDeQuelquUnDAutreNEstPasRecopie()
+    {
+        _library.States[(Tom.Id, Two.Id)] = new ReadState(true, 0);
+        var index = _fake.Users.FindIndex(u => u.Name == "tom");
+        _fake.Users[index] = _fake.Users[index] with { Name = "inconnu" }; // Mangarr réinstallé, numéro réattribué
+        _fake.Reads[("inconnu", 1)] = (0, true);
+
+        _sync.RequestFull();
+        _sync.OnRemote(_fake.Users[index].Id, 42, [1]);
+        _sync.OnAdded(One);
+        await LaterAsync(20);
+
+        Assert.True(_library.States[(Tom.Id, Two.Id)].Completed);
+        Assert.False(_library.States.ContainsKey((Tom.Id, One.Id)));
+    }
+
     private Task LaterAsync(int seconds)
     {
         _time.Now += TimeSpan.FromSeconds(seconds);
@@ -260,7 +278,9 @@ public sealed class ReadingSyncTests : IAsyncLifetime
 
         public IEnumerable<JellyfinUser> Users() => [Tom, Lea];
 
-        public IReadOnlyList<LocalBook> Books() => [One, Two, Stranger];
+        public List<LocalBook> Shelf { get; set; } = [One, Two, Stranger];
+
+        public IReadOnlyList<LocalBook> Books() => Shelf;
 
         public void Save(JellyfinUser user, LocalBook book, ReadState state, DateTime? readAt) => States[(user.Id, book.Id)] = state;
     }
