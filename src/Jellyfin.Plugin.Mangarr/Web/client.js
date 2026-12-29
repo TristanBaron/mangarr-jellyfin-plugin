@@ -997,6 +997,25 @@
         return link;
     }
 
+    /** Entrée du menu moderne, avec les classes d'une entrée voisine pour que le thème l'habille comme elle. */
+    function modernMenuLink(list) {
+        const model = [...list.querySelectorAll('.MuiListItem-root')].pop();
+        const like = (selector, tag, attributes, ...children) => {
+            const source = selector ? model?.querySelector(selector) : model;
+            const classes = [...(source?.classList ?? [])].filter(c => !c.startsWith('Mui-')).join(' ');
+            return el(tag, { ...attributes, class: `${classes} ${attributes.class ?? ''}`.trim() }, ...children);
+        };
+        const link = like('.MuiListItemButton-root', 'a', { href: '#' },
+            like('.MuiListItemIcon-root', 'div', {},
+                like('.MuiListItemIcon-root > *', 'span', { class: 'material-icons menu_book', 'aria-hidden': 'true' })),
+            like('.MuiListItemText-root', 'div', {}, like('.MuiListItemText-root > *', 'span', {}, 'Mangas')));
+        link.addEventListener('click', event => {
+            event.preventDefault();
+            openPage();
+        });
+        return el('ul', { class: `${list.className} mgr-menu` }, like('', 'li', {}, link));
+    }
+
     /**
      * Ajoute « Mangas » au menu, juste après Accueil et les liens personnalisés : KefinTweaks y range « Games »,
      * et le groupe de Jellyfin Enhanced vient ensuite.
@@ -1007,7 +1026,7 @@
         const modern = document.body.classList.contains('dashboardDocument') ? null : document.querySelector('.MuiDrawer-paper');
         const previous = modern ? modern.querySelector('ul') : drawer?.querySelector('.customMenuOptions');
         if (!previous) return false;
-        const link = document.querySelector('.mgr-menu') || menuLink();
+        const link = document.querySelector('.mgr-menu') || (modern ? modernMenuLink(previous) : menuLink());
         if (previous.nextElementSibling !== link) previous.after(link);
         return true;
     }
