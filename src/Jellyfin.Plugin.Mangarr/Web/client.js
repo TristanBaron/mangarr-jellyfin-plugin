@@ -17,7 +17,7 @@
     const SIGN_IN_DELAY = 10 * 60 * 1000; // durée de validité d'une demande dans Mangarr
 
     let page = null;
-    let access = { key: null, allowed: false, home: {} };
+    let access = { key: null, allowed: false, home: {}, homeSections: false };
     let searchRun = 0;
     let lastFocus = null;
 
@@ -306,6 +306,9 @@
 
     const orderOf = node => Number(getComputedStyle(node).order) || 0;
 
+    /** Emplacement vide que Home Screen Sections réserve à une rangée quand elle est activée pour la personne. */
+    const homeSlot = (container, shelf) => container.querySelector(`:scope > .Mangarr-${shelf}[data-page]`);
+
     /** Place `section` juste après `previous`, ou en tête, sans y toucher si elle y est déjà. */
     function placeAfter(container, previous, section, order) {
         if (section.style.order !== order) section.style.order = order;
@@ -340,15 +343,28 @@
 
     function syncHome() {
         const container = document.querySelector('.homePage:not(.hide) #homeTab .sections, .libraryPage:not(.hide) .homeSectionsContainer');
-        const active = Object.keys(access.home).length > 0;
+        const active = access.homeSections || Object.keys(access.home).length > 0;
         if (!access.allowed || !active || document.documentElement.classList.contains('layout-tv')) {
             clearHome();
             return;
         }
         if (!container) return;
+        // Aucune rangée activée : Mangarr n'est pas appelé, ce qui créerait un compte pour rien.
+        if (access.homeSections && !container.querySelector(':scope > [class*="Mangarr-"][data-page]')) {
+            for (const { section } of home.sections) section.remove();
+            return;
+        }
         if (home.key !== access.key || Date.now() - home.time > HOME_LIFETIME) loadHome();
-        // Tant que l'accueil est vide, il n'est pas encore construit : on attend ses premières sections.
-        if (home.sections.length && container.childElementCount) placeByOrder(container, home.sections);
+        if (!access.homeSections) {
+            // Tant que l'accueil est vide, il n'est pas encore construit : on attend ses premières sections.
+            if (home.sections.length && container.childElementCount) placeByOrder(container, home.sections);
+            return;
+        }
+        for (const { shelf, section } of home.sections) {
+            const slot = homeSlot(container, shelf);
+            if (slot) placeAfter(container, slot, section, String(orderOf(slot)));
+            else section.remove();
+        }
     }
 
     // --- Fiche et demande -------------------------------------------------
@@ -966,7 +982,7 @@
         const token = client?.accessToken?.();
         const key = token ? `${client.serverAddress()}|${token}` : null;
         if (key !== access.key) {
-            access = { key, allowed: false, home: {} };
+            access = { key, allowed: false, home: {}, homeSections: false };
             hidePage();
             removeButtons();
             if (key) {
@@ -975,6 +991,7 @@
                     if (access.key !== key) return;
                     access.allowed = me.allowed && me.configured;
                     access.home = me.home;
+                    access.homeSections = me.homeSections;
                     const signIn = takeSignIn();
                     if (signIn) confirmSignIn(signIn, me.name);
                 } catch {

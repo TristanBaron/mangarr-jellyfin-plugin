@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Jellyfin.Plugin.Mangarr.Accounts;
 using Jellyfin.Plugin.Mangarr.Configuration;
 using Jellyfin.Plugin.Mangarr.Mangarr;
+using Jellyfin.Plugin.Mangarr.Web;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -75,6 +76,7 @@ public class MangarrController : ApiBase
             name = user?.Name,
             allowed = user is not null && configuration.IsAllowed(user.Id),
             home = configuration.HomeShelves.ToDictionary(s => s, configuration.OrderOf),
+            homeSections = HomeSectionsService.Managed,
             configured = MangarrClient.TryParseUrl(configuration.MangarrUrl, out _) && configuration.GroupId > 0 && !string.IsNullOrEmpty(_store.ApiKey)
         });
     }
@@ -88,10 +90,10 @@ public class MangarrController : ApiBase
             : Json(await _mangas.SearchAsync(AllowedUser(), query, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Rangées de Discover choisies par l'administrateur pour l'accueil.</summary>
+    /// <summary>Rangées de Discover choisies pour l'accueil. Home Screen Sections peut afficher n'importe laquelle.</summary>
     [HttpGet("Discover")]
     public async Task<ActionResult> Discover(CancellationToken ct) =>
-        Json(await _discover.GetAsync(AllowedUser(), _configuration().HomeShelves, ct).ConfigureAwait(false));
+        Json(await _discover.GetAsync(AllowedUser(), HomeSectionsService.Managed ? DiscoverService.Shelves : _configuration().HomeShelves, ct).ConfigureAwait(false));
 
     /// <summary>Fiche à demander pour un manga populaire, ou rien s'il faut passer par la recherche.</summary>
     [HttpGet("Discover/Match")]

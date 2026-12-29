@@ -31,8 +31,10 @@
                 <div id="mangarrUsers"></div>
 
                 <h3>4. Page d'accueil</h3>
+                <div id="mangarrHomeManaged" class="fieldDescription" style="display:none">Les rangées de mangas se règlent dans <a is="emby-linkbutton" class="button-link" href="#/configurationpage?name=Home%20Screen%20Sections">Home Screen Sections</a> : place, activation et choix de chaque personne.</div>
                 <div id="mangarrHomeOwn">
                     <div class="fieldDescription">Rangées de la page Discover de Mangarr à afficher sur l'accueil de Jellyfin, pour les utilisateurs autorisés.</div>
+                    <div id="mangarrHomeAvailable" class="fieldDescription" style="display:none">Home Screen Sections est installé et peut s'en charger : ouvre <a is="emby-linkbutton" class="button-link" href="#/configurationpage?name=Home%20Screen%20Sections">ses réglages</a>, place les rangées de mangas puis enregistre. Les réglages ci-dessous ne serviront alors plus.</div>
                     <label class="emby-checkbox-label">
                         <input is="emby-checkbox" type="checkbox" data-shelf="popular" />
                         <span>Mangas populaires, à demander</span>
@@ -230,6 +232,9 @@
                     find('mangarrSync').checked = data.syncReading;
                     page.querySelectorAll('[data-shelf]').forEach(function (box) { box.checked = data.homeShelves.indexOf(box.dataset.shelf) >= 0; });
                     page.querySelectorAll('[data-order]').forEach(function (input) { input.value = data.homeOrders[input.dataset.order]; });
+                    find('mangarrHomeManaged').style.display = data.homeSections.managed ? '' : 'none';
+                    find('mangarrHomeOwn').style.display = data.homeSections.managed ? 'none' : '';
+                    find('mangarrHomeAvailable').style.display = data.homeSections.available ? '' : 'none';
                     find('mangarrNoPage').style.display = data.pageAvailable ? 'none' : '';
                     showUsers();
                     showSignIn();

@@ -87,6 +87,7 @@ public class MangarrAdminController : ApiBase
             syncReading = configuration.SyncReading,
             homeShelves = configuration.HomeShelves,
             homeOrders = DiscoverService.Shelves.ToDictionary(s => s, configuration.OrderOf),
+            homeSections = new { available = HomeSectionsService.Registered, managed = HomeSectionsService.Managed },
             pageAvailable = WebInjectionService.Registered,
             signIn = new
             {

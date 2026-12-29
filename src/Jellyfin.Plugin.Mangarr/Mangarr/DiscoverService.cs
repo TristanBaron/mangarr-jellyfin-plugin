@@ -36,6 +36,13 @@ public sealed partial class DiscoverService
     /// <summary>Rangées connues, dans l'ordre d'affichage.</summary>
     public static IReadOnlyList<string> Shelves { get; } = [Popular, Recommendations, Updates];
 
+    public static IReadOnlyDictionary<string, string> Titles { get; } = new Dictionary<string, string>
+    {
+        [Popular] = "Mangas populaires",
+        [Recommendations] = "Mangas recommandés pour toi",
+        [Updates] = "Mangas mis à jour récemment"
+    };
+
     public async Task<IReadOnlyList<DiscoverShelf>> GetAsync(JellyfinUser user, IReadOnlyCollection<string> wanted, CancellationToken ct)
     {
         if (!Shelves.Any(wanted.Contains))

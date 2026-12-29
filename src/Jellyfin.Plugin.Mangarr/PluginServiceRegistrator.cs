@@ -47,5 +47,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<ILogger<ReadingSync>>()));
         serviceCollection.AddHostedService<ReadingSyncService>();
         serviceCollection.AddHostedService<WebInjectionService>();
+        serviceCollection.AddHostedService<HomeSectionsService>();
     }
 }
