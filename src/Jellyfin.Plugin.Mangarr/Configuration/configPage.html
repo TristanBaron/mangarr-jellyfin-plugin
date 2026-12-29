@@ -122,6 +122,7 @@
                 return { url: find('mangarrUrl').value.trim(), apiKey: find('mangarrKey').value.trim() };
             }
 
+            /** Renvoie faux si le groupe enregistré n'est plus proposé : le choix reste alors vide, à refaire. */
             function showGroups(groups) {
                 var select = find('mangarrGroup');
                 var wanted = select.value || String(settings.groupId || '');
@@ -134,14 +135,14 @@
                 });
                 var usable = groups.filter(function (g) { return g.usable; });
                 var kept = usable.some(function (g) { return String(g.id) === wanted; });
-                select.value = kept ? wanted : usable.length ? String(usable[0].id) : '';
+                select.value = kept ? wanted : !wanted && usable.length ? String(usable[0].id) : '';
+                return kept || !wanted;
             }
 
             function test() {
                 status('Connexion à Mangarr…');
                 return api('Test', 'POST', connection()).then(function (groups) {
-                    showGroups(groups);
-                    status('Mangarr répond et la clé API est acceptée.');
+                    status('Mangarr répond et la clé API est acceptée.' + (showGroups(groups) ? '' : ' Mais le groupe choisi n\'est plus utilisable : choisis-en un autre, partie 2, puis enregistre.'));
                 }).catch(function (error) { status(error.message); });
             }
 
