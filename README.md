@@ -77,6 +77,7 @@ L'onglet **Applications** de la page Mangas crée une clé par appareil et affic
 Une page tournée dans Jellyfin arrive dans Mangarr, donc dans les applications Komga qui y sont reliées, et inversement, en quelques secondes. **Reprendre** ouvre le chapitre à la bonne page des deux côtés. L'option est active par défaut et se coupe dans **Tableau de bord → Mangarr**, partie 5.
 
 - La bibliothèque de livres de Jellyfin doit afficher les fichiers rangés par Mangarr. L'emplacement du dossier peut être différent sur chaque serveur, mais pas les noms des dossiers et des fichiers. Les autres livres ne sont pas touchés.
+- Si deux séries portent les mêmes noms de dossier et de fichiers dans deux dossiers racines de Mangarr, ces derniers doivent avoir le même nom sur les deux serveurs. Sinon, ces fichiers ne sont pas synchronisés.
 - Seuls les fichiers CBZ sont suivis, pour les utilisateurs autorisés qui ont déjà un compte Mangarr. Lire dans Jellyfin n'en crée pas.
 - Un compte créé par le plugin reçoit d'abord ce que la personne a déjà lu dans Jellyfin. Pour un compte existant, l'état connu de Mangarr remplace celui de Jellyfin : un chapitre marqué lu seulement dans Jellyfin redevient non lu.
 - Ensuite, la lecture la plus récente l'emporte. Un chapitre terminé le reste, sauf si la personne le marque non lu.

@@ -11,10 +11,10 @@ public sealed class ChapterIndex
     private readonly MangarrClient _client;
     private readonly ILocalLibrary _library;
     private readonly TimeProvider _time;
-    private readonly Dictionary<long, DateTimeOffset> _loaded = [];
+    private readonly Dictionary<long, (DateTimeOffset At, HashSet<string> Files)> _loaded = [];
     private readonly Dictionary<string, long> _chapterByPath = new(StringComparer.Ordinal);
-    private readonly Dictionary<long, string> _endByChapter = [];
     private List<SeriesFolder> _series = [];
+    private Dictionary<long, string> _roots = [];
     private DateTimeOffset _seriesLoaded = DateTimeOffset.MinValue;
 
     public ChapterIndex(MangarrClient client, ILocalLibrary library, TimeProvider time)
@@ -28,7 +28,6 @@ public sealed class ChapterIndex
     {
         _loaded.Clear();
         _chapterByPath.Clear();
-        _endByChapter.Clear();
         _seriesLoaded = DateTimeOffset.MinValue;
     }
 
@@ -47,6 +46,10 @@ public sealed class ChapterIndex
             all[id] = await _client.AdminAsync<SeriesFolder>(HttpMethod.Get, SeriesPath(id), null, ct).ConfigureAwait(false);
         }
 
+        // Le dossier racine ne sert qu'à départager deux séries rangées sous le même nom.
+        _roots = all.Values.Select(s => s.RootFolderId).Distinct().Count() > 1
+            ? (await _client.AdminAsync<List<RootFolder>>(HttpMethod.Get, "api/v1/rootfolders", null, ct).ConfigureAwait(false)).ToDictionary(r => r.Id, r => r.Path)
+            : [];
         _series = all.Values.Where(s => !string.IsNullOrWhiteSpace(s.Path)).ToList();
         _seriesLoaded = _time.GetUtcNow();
         return _series;
@@ -63,18 +66,26 @@ public sealed class ChapterIndex
     /// <summary>Chapitres téléchargés d'une série, avec la lecture de tous les comptes et leurs fichiers dans Jellyfin.</summary>
     public async Task<IReadOnlyList<(ChapterDetails Chapter, IReadOnlyList<LocalBook> Books)>> ChaptersAsync(SeriesFolder series, CancellationToken ct)
     {
-        var chapters = await _client.AdminAsync<List<ChapterDetails>>(HttpMethod.Get, SeriesPath(series.Id) + "/chapters", null, ct).ConfigureAwait(false);
-        _loaded[series.Id] = _time.GetUtcNow();
+        var chapters = await LoadAsync(series, ct).ConfigureAwait(false);
+        var rivals = (await SeriesAsync(ct).ConfigureAwait(false)).Where(s => s.Id != series.Id && (Inside(s.Path, series.Path) || Inside(series.Path, s.Path))).ToList();
         var books = _library.Books().ToLookup(b => Name(b.Path), StringComparer.Ordinal);
         var found = new List<(ChapterDetails, IReadOnlyList<LocalBook>)>();
-        foreach (var chapter in chapters.Where(c => !string.IsNullOrEmpty(c.File?.RelativePath)))
+        foreach (var chapter in chapters)
         {
-            var end = "/" + Normalize(series.Path) + "/" + Normalize(chapter.File!.RelativePath);
-            var matches = books[Name(end)].Where(b => b.Path.EndsWith(end, StringComparison.Ordinal)).ToList();
-            _endByChapter[chapter.Id] = end;
-            foreach (var book in matches)
+            var file = Normalize(chapter.File!.RelativePath);
+            var end = "/" + Normalize(series.Path) + "/" + file;
+            var matches = new List<LocalBook>();
+            foreach (var book in books[Name(end)].Where(b => b.Path.EndsWith(end, StringComparison.Ordinal)))
             {
-                _chapterByPath[book.Path] = chapter.Id;
+                if (await BelongsAsync(book, file, series, rivals, ct).ConfigureAwait(false))
+                {
+                    _chapterByPath[book.Path] = chapter.Id;
+                    matches.Add(book);
+                }
+                else if (_chapterByPath.GetValueOrDefault(book.Path) == chapter.Id)
+                {
+                    _chapterByPath.Remove(book.Path);
+                }
             }
 
             found.Add((chapter, matches));
@@ -93,7 +104,7 @@ public sealed class ChapterIndex
         foreach (var series in await SeriesOfAsync([book], ct).ConfigureAwait(false))
         {
             // Un fichier que Mangarr ne connaît pas ne doit pas relire toute la série à chaque page.
-            if (_loaded.TryGetValue(series.Id, out var at) && _time.GetUtcNow() - at < Fresh)
+            if (_loaded.TryGetValue(series.Id, out var loaded) && _time.GetUtcNow() - loaded.At < Fresh)
             {
                 continue;
             }
@@ -109,20 +120,73 @@ public sealed class ChapterIndex
     }
 
     /// <summary>Fichiers d'un chapitre déjà rencontré. Vide s'il est inconnu ou absent de Jellyfin.</summary>
-    public IReadOnlyList<LocalBook> BooksOf(long chapterId) => _endByChapter.TryGetValue(chapterId, out var end)
-        ? _library.Books().Where(b => b.Path.EndsWith(end, StringComparison.Ordinal)).ToList()
-        : [];
+    public IReadOnlyList<LocalBook> BooksOf(long chapterId) =>
+        _library.Books().Where(b => _chapterByPath.TryGetValue(b.Path, out var chapter) && chapter == chapterId).ToList();
 
     /// <summary>Oublie un chapitre que Mangarr ne reconnaît plus.</summary>
     public void Forget(LocalBook book)
     {
         if (_chapterByPath.Remove(book.Path, out var chapter))
         {
-            _endByChapter.Remove(chapter);
+            foreach (var path in _chapterByPath.Where(p => p.Value == chapter).Select(p => p.Key).ToList())
+            {
+                _chapterByPath.Remove(path);
+            }
         }
 
         _loaded.Clear();
     }
+
+    private async Task<List<ChapterDetails>> LoadAsync(SeriesFolder series, CancellationToken ct)
+    {
+        var chapters = (await _client.AdminAsync<List<ChapterDetails>>(HttpMethod.Get, SeriesPath(series.Id) + "/chapters", null, ct).ConfigureAwait(false))
+            .FindAll(c => !string.IsNullOrEmpty(c.File?.RelativePath));
+        _loaded[series.Id] = (_time.GetUtcNow(), chapters.Select(c => Normalize(c.File!.RelativePath)).ToHashSet(StringComparer.Ordinal));
+        return chapters;
+    }
+
+    /// <summary>
+    /// Deux séries peuvent porter les mêmes noms dans deux dossiers racines. Le fichier va à celle dont le chemin complet
+    /// ressemble le plus au sien ; à égalité, à la seule qui a ce fichier, sinon à aucune.
+    /// </summary>
+    private async Task<bool> BelongsAsync(LocalBook book, string file, SeriesFolder series, List<SeriesFolder> rivals, CancellationToken ct)
+    {
+        var folder = book.Path[..^(file.Length + 1)];
+        var own = Common(folder, series);
+        foreach (var rival in rivals.Where(r => Inside(folder, r.Path)))
+        {
+            var other = Common(folder, rival);
+            if (other > own)
+            {
+                return false;
+            }
+
+            if (other == own)
+            {
+                if (!_loaded.TryGetValue(rival.Id, out var loaded) || _time.GetUtcNow() - loaded.At >= Fresh)
+                {
+                    await LoadAsync(rival, ct).ConfigureAwait(false);
+                }
+
+                if (_loaded[rival.Id].Files.Contains(file))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Nombre de dossiers identiques en partant de la fin.</summary>
+    private int Common(string folder, SeriesFolder series)
+    {
+        var mine = Normalize(folder).Split('/').Reverse();
+        var theirs = Normalize(_roots.GetValueOrDefault(series.RootFolderId, string.Empty) + "/" + Normalize(series.Path)).Split('/').Reverse();
+        return mine.Zip(theirs).TakeWhile(p => p.First == p.Second).Count();
+    }
+
+    private static bool Inside(string folder, string end) => ("/" + Normalize(folder)).EndsWith("/" + Normalize(end), StringComparison.Ordinal);
 
     private static string SeriesPath(long id) => "api/v1/series/" + id.ToString(CultureInfo.InvariantCulture);
 

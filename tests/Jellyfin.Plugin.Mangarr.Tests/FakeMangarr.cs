@@ -61,6 +61,9 @@ public sealed class FakeMangarr : IAsyncDisposable
     /// <summary>Comptes désactivés dans Mangarr.</summary>
     public HashSet<string> Disabled { get; } = [];
 
+    /// <summary>Range l'édition 43 dans un autre dossier racine, avec les mêmes noms que la série 42. Son chapitre 5 porte le numéro 1.</summary>
+    public (string First, string Second)? Roots { get; set; }
+
     public int MissingChapters { get; set; } = 6;
 
     public int SeriesCalls { get; private set; }
@@ -169,9 +172,21 @@ public sealed class FakeMangarr : IAsyncDisposable
             return Error(c, 503, "starting");
         }
 
+        if (admin && route == "GET /api/v1/rootfolders")
+        {
+            return c.Response.WriteAsJsonAsync(new[] { new { id = 1, path = Roots!.Value.First }, new { id = 2, path = Roots.Value.Second } });
+        }
+
         if (admin && route.StartsWith("GET /api/v1/series", StringComparison.Ordinal))
         {
             ReadCalls.Add(route);
+            if (Roots is { } roots && (route is "GET /api/v1/series" or "GET /api/v1/series/43/chapters"))
+            {
+                return route.EndsWith("chapters", StringComparison.Ordinal)
+                    ? c.Response.WriteAsync("""[{"id":5,"file":{"relativePath":"Titre - 1.cbz","pageCount":10},"readBy":[]}]""")
+                    : c.Response.WriteAsJsonAsync(new[] { new { id = 42, path = "Titre", rootFolderId = 1 }, new { id = 43, path = "Titre", rootFolderId = 2 } });
+            }
+
             return route switch
             {
                 "GET /api/v1/series" => c.Response.WriteAsync("""[{"id":42,"path":"Titre","editions":[{"id":42},{"id":43}]},{"id":50,"path":"Ailleurs"}]"""),

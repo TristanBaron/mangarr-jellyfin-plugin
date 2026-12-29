@@ -383,6 +383,46 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         Assert.InRange(_fake.ReadCalls.Count(c => c.Contains("/mark", StringComparison.Ordinal)), 5, 12);
     }
 
+    [Fact]
+    public async Task DeuxDossiersRacinesNeSontPasConfondus()
+    {
+        _fake.Roots = ("/data/fr", "/data/en");
+        var fr = new LocalBook(Guid.NewGuid(), "/media/fr/Titre/Titre - 1.cbz");
+        var en = new LocalBook(Guid.NewGuid(), "/media/en/Titre/Titre - 1.cbz");
+        _library.Shelf = [fr, en];
+
+        _sync.OnPage(Tom, fr, 3);
+        _sync.OnPage(Tom, en, 6);
+        await _sync.RunAsync(default);
+
+        Assert.Equal((3, false), _fake.Reads[("tom", 1)]);
+        Assert.Equal((6, false), _fake.Reads[("tom", 5)]);
+
+        _fake.Reads[("tom", 1)] = (4, false);
+        _sync.OnRemote(TomId, 42, [1]);
+        await LaterAsync(60);
+        Assert.Equal(new ReadState(false, 4), _library.States[(Tom.Id, fr.Id)]);
+        Assert.Equal(new ReadState(false, 6), _library.States[(Tom.Id, en.Id)]);
+    }
+
+    [Fact]
+    public async Task UnFichierImpossibleADepartagerNEstPasSynchronise()
+    {
+        _fake.Roots = ("/data/a", "/data/b");
+        _library.Shelf = [One, Two];
+        _library.States[(Tom.Id, One.Id)] = new ReadState(true, 0);
+        _fake.Reads[("tom", 2)] = (7, false);
+
+        _sync.OnMarked(Tom, One, true);
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+
+        Assert.False(_fake.Reads.ContainsKey(("tom", 1)));
+        Assert.False(_fake.Reads.ContainsKey(("tom", 5)));
+        Assert.True(_library.States[(Tom.Id, One.Id)].Completed);
+        Assert.Equal(new ReadState(false, 7), _library.States[(Tom.Id, Two.Id)]); // une seule édition a ce fichier
+    }
+
     /// <summary>Lie un compte déjà utilisé, dont Mangarr connaît la lecture.</summary>
     private async Task LinkAsync(JellyfinUser user)
     {

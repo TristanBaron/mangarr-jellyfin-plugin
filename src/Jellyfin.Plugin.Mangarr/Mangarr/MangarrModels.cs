@@ -153,7 +153,9 @@ public sealed record SeriesDetails(SeriesStats? Stats);
 public sealed record SeriesEdition(long Id);
 
 /// <param name="Path">Dossier de la série sous son dossier racine.</param>
-public sealed record SeriesFolder(long Id, string Path, List<SeriesEdition>? Editions = null);
+public sealed record SeriesFolder(long Id, string Path, List<SeriesEdition>? Editions = null, long RootFolderId = 0);
+
+public sealed record RootFolder(long Id, string Path);
 
 /// <param name="RelativePath">Chemin du fichier dans le dossier de la série.</param>
 public sealed record ChapterFile(string RelativePath, int PageCount = 0);
