@@ -112,8 +112,8 @@ dotnet test
 Pour publier une version, change son numéro dans `Directory.Build.props`, enregistre le commit, puis pousse un tag annoté du même numéro. GitHub lance les tests, crée l'archive et met à jour le catalogue de Jellyfin. Le message du tag sert de notes de version.
 
 ```powershell
-git tag -a v0.7.0.0 -m "Sync reading progress between Jellyfin and Mangarr"
-git push origin main v0.7.0.0
+git tag -a v0.8.0.0 -m "Place each home manga section on its own and open popular mangas directly"
+git push origin main v0.8.0.0
 ```
 
 ## Versions
@@ -127,6 +127,7 @@ git push origin main v0.7.0.0
 | 0.5 | Choix de la bonne série quand Mangarr n'en est pas sûr |
 | 0.6 | Progression des téléchargements, entrée du menu sous Accueil |
 | 0.7 | Progression de lecture synchronisée entre Jellyfin et Mangarr |
+| 0.8 | Place de chaque rangée de l'accueil, compatible avec Home Screen Sections, ouverture directe des mangas populaires |
 | 1.0 | Version stable |
 
 ## Licence
