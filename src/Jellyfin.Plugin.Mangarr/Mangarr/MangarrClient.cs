@@ -64,6 +64,21 @@ public sealed class MangarrClient : IDisposable
     public Task<HttpResponseMessage> SessionAsync(HttpMethod method, string path, object? body, string cookie, CancellationToken ct) =>
         SendAsync(method, path, body, r => r.Headers.TryAddWithoutValidation("Cookie", cookie), ct);
 
+    /// <summary>Flux des événements de Mangarr. Avec la clé API, il contient la lecture de tous les comptes.</summary>
+    public async Task<HttpResponseMessage> EventsAsync(CancellationToken ct)
+    {
+        var response = await SendAsync(HttpMethod.Get, "api/v1/events", null, r => r.Headers.TryAddWithoutValidation("X-Api-Key", _store.ApiKey), ct, null, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            using (response)
+            {
+                throw await ErrorAsync(response, ct).ConfigureAwait(false);
+            }
+        }
+
+        return response;
+    }
+
     public Task<HttpResponseMessage> LoginAsync(string username, string password, CancellationToken ct) =>
         SendAsync(HttpMethod.Post, "api/v1/auth/login", new { username, password }, null, ct);
 
@@ -124,7 +139,7 @@ public sealed class MangarrClient : IDisposable
     private static MangarrException Unreachable(Exception e) =>
         new(502, "unreachable", "Mangarr ne répond pas.", e);
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, Action<HttpRequestMessage>? authenticate, CancellationToken ct, string? url = null)
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, Action<HttpRequestMessage>? authenticate, CancellationToken ct, string? url = null, HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
         if (!TryParseUrl(url ?? _configuration().MangarrUrl, out var root))
         {
@@ -141,7 +156,7 @@ public sealed class MangarrClient : IDisposable
         authenticate?.Invoke(request);
         try
         {
-            return await _http.SendAsync(request, ct).ConfigureAwait(false);
+            return await _http.SendAsync(request, completion, ct).ConfigureAwait(false);
         }
         catch (HttpRequestException e)
         {

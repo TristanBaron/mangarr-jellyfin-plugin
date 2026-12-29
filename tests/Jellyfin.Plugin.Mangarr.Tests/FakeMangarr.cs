@@ -47,6 +47,14 @@ public sealed class FakeMangarr : IAsyncDisposable
 
     public List<string> QueueCalls { get; } = [];
 
+    /// <summary>Lecture par compte et par chapitre. La série 42 a les chapitres 1 à 3, de dix pages.</summary>
+    public Dictionary<(string User, long Chapter), (int Page, bool Completed)> Reads { get; } = [];
+
+    /// <summary>Appels de lecture et d'écriture de la progression.</summary>
+    public List<string> ReadCalls { get; } = [];
+
+    public bool Down { get; set; }
+
     /// <summary>Corps des recherches dans les sources et des ajouts de séries.</summary>
     public List<JsonObject> SourceCalls { get; } = [];
 
@@ -141,6 +149,28 @@ public sealed class FakeMangarr : IAsyncDisposable
             return admin ? AdminRoute(c, route, body) : Error(c, 403, "forbidden");
         }
 
+        if (Down)
+        {
+            return Error(c, 503, "starting");
+        }
+
+        if (admin && route.StartsWith("GET /api/v1/series", StringComparison.Ordinal))
+        {
+            ReadCalls.Add(route);
+            return route switch
+            {
+                "GET /api/v1/series" => c.Response.WriteAsync("""[{"id":42,"path":"Titre","editions":[{"id":42},{"id":43}]},{"id":50,"path":"Ailleurs"}]"""),
+                "GET /api/v1/series/43" => c.Response.WriteAsync("""{"id":43,"path":"fr/Titre"}"""),
+                "GET /api/v1/series/42/chapters" => c.Response.WriteAsJsonAsync(new[] { 1L, 2, 3, 4 }.Select(id => new
+                {
+                    id,
+                    file = id == 4 ? null : new { relativePath = $"Titre - {id}.cbz", pageCount = 10 },
+                    readBy = Reads.Where(r => r.Key.Chapter == id).Select(r => new { userId = Users.Find(u => u.Name == r.Key.User)!.Id, completed = r.Value.Completed, page = r.Value.Page })
+                })),
+                _ => c.Response.WriteAsync("[]")
+            };
+        }
+
         if (user is null)
         {
             return Error(c, 403, "sign in as a user to request series");
@@ -195,6 +225,31 @@ public sealed class FakeMangarr : IAsyncDisposable
                 }.ToJsonString());
             case "GET /api/v1/series/42":
                 return c.Response.WriteAsJsonAsync(new { id = 42, stats = new { chapterCount = 12, monitoredCount = 10, fileCount = 4, missingCount = 6 } });
+            case var _ when route.Contains("/read/chapters/", StringComparison.Ordinal):
+                var parts = c.Request.Path.Value!.Split('/');
+                var key = (user, long.Parse(parts[5]));
+                ReadCalls.Add($"{route} {body?.ToJsonString()}".TrimEnd());
+                Reads.TryGetValue(key, out var read);
+                if (parts.Length == 6)
+                {
+                    return c.Response.WriteAsJsonAsync(new { pages = Enumerable.Range(1, 10).Select(number => new { number }), progress = new { page = read.Page, completed = read.Completed } });
+                }
+
+                if (parts[6] == "progress")
+                {
+                    var turned = (int)body!["page"]!;
+                    Reads[key] = read.Completed ? read : (turned, turned >= 10);
+                }
+                else if ((bool)body!["read"]!)
+                {
+                    Reads[key] = (0, true);
+                }
+                else
+                {
+                    Reads.Remove(key);
+                }
+
+                return c.Response.WriteAsync("{}");
             case "GET /api/v1/languages":
                 return c.Response.WriteAsJsonAsync(new { defaults = new[] { "fr", "en" }, languages = new[] { "fr", "en" } });
             case "POST /api/v1/sources/quick-search" or "POST /api/v1/series/editions" when !Permissions.Contains("requests.manage"):

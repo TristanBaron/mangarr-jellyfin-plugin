@@ -18,6 +18,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Autorise tous les utilisateurs Jellyfin à faire des demandes.</summary>
     public bool AllowAllUsers { get; set; }
 
+    /// <summary>Garde la même progression de lecture dans Jellyfin et dans Mangarr.</summary>
+    public bool SyncReading { get; set; } = true;
+
     /// <summary>Permet d'ouvrir Mangarr avec son compte Jellyfin.</summary>
     public bool SignInEnabled { get; set; }
 

@@ -1,0 +1,267 @@
+using Jellyfin.Plugin.Mangarr.Accounts;
+using Jellyfin.Plugin.Mangarr.Configuration;
+using Jellyfin.Plugin.Mangarr.Mangarr;
+using Jellyfin.Plugin.Mangarr.Sync;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Jellyfin.Plugin.Mangarr.Tests;
+
+public sealed class ReadingSyncTests : IAsyncLifetime
+{
+    private static readonly JellyfinUser Tom = new(Guid.NewGuid(), "tom");
+    private static readonly JellyfinUser Lea = new(Guid.NewGuid(), "lea");
+    private static readonly LocalBook One = new(Guid.NewGuid(), "/media/mangas/Titre/Titre - 1.cbz");
+    private static readonly LocalBook Two = new(Guid.NewGuid(), "/media/mangas/Titre/Titre - 2.cbz");
+    private static readonly LocalBook Stranger = new(Guid.NewGuid(), "/media/mangas/Autre/Autre - 1.cbz");
+
+    private readonly string _file = Path.Combine(Path.GetTempPath(), "mangarr-tests", Guid.NewGuid() + ".json");
+    private readonly PluginConfiguration _configuration = new() { GroupId = 2, AllowedUserIds = [Tom.Id] };
+    private readonly Clock _time = new();
+    private readonly Library _library = new();
+    private FakeMangarr _fake = null!;
+    private MangarrClient _client = null!;
+    private AccountService _accounts = null!;
+    private ReadingSync _sync = null!;
+
+    private long TomId => _fake.Users.Find(u => u.Name == "tom")!.Id;
+
+    public async Task InitializeAsync()
+    {
+        _fake = await FakeMangarr.StartAsync();
+        _configuration.MangarrUrl = _fake.Url;
+        var store = new AccountStore(_file);
+        store.SetApiKey(FakeMangarr.ApiKey);
+        _client = new MangarrClient(() => _configuration, store);
+        _accounts = new AccountService(_client, store, () => _configuration, NullLogger<AccountService>.Instance);
+        _sync = new ReadingSync(_client, _accounts, store, () => _configuration, _library, _time, NullLogger<ReadingSync>.Instance);
+        await _accounts.VerifiedAsync(Tom, default);
+    }
+
+    public async Task DisposeAsync()
+    {
+        _client.Dispose();
+        await _fake.DisposeAsync();
+        File.Delete(_file);
+    }
+
+    [Fact]
+    public async Task UnePageLueDansJellyfinArriveDansMangarrPuisEstRetablie()
+    {
+        _sync.OnPage(Tom, One, 1);
+        _sync.OnPage(Tom, One, 4);
+        await _sync.RunAsync(default);
+        _library.States[(Tom.Id, One.Id)] = new ReadState(true, 0); // ce que fait Jellyfin à la fermeture
+        _sync.OnClosed(Tom, One);
+        await _sync.RunAsync(default);
+
+        Assert.Equal((4, false), _fake.Reads[("tom", 1)]);
+        Assert.Equal(new ReadState(false, 4), _library.States[(Tom.Id, One.Id)]);
+        Assert.Single(_fake.ReadCalls, c => c.StartsWith("PUT", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task OuvrirSansTournerDePageNeChangeRien()
+    {
+        _fake.Reads[("tom", 1)] = (6, false);
+
+        _sync.OnPage(Tom, One, 1);
+        _sync.OnClosed(Tom, One);
+        await _sync.RunAsync(default);
+
+        Assert.Equal((6, false), _fake.Reads[("tom", 1)]);
+        Assert.Equal(new ReadState(false, 6), _library.States[(Tom.Id, One.Id)]);
+
+        _sync.OnPage(Tom, Two, 1);
+        _sync.OnClosed(Tom, Two);
+        await _sync.RunAsync(default);
+
+        Assert.Equal(ReadState.Unread, _library.States[(Tom.Id, Two.Id)]);
+        Assert.False(_fake.Reads.ContainsKey(("tom", 2)));
+    }
+
+    [Fact]
+    public async Task RevenirALaPremierePageEstEnvoye()
+    {
+        _sync.OnPage(Tom, One, 3);
+        await _sync.RunAsync(default);
+        _sync.OnPage(Tom, One, 1);
+        await _sync.RunAsync(default);
+
+        Assert.Equal((1, false), _fake.Reads[("tom", 1)]);
+    }
+
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(9, true)] // deux pages côte à côte
+    [InlineData(8, false)]
+    public async Task LaFinDuChapitreLeTermine(int last, bool completed)
+    {
+        _sync.OnPage(Tom, One, last);
+        _sync.OnClosed(Tom, One);
+        await _sync.RunAsync(default);
+
+        Assert.Equal(completed, _fake.Reads[("tom", 1)].Completed);
+        Assert.Equal(completed ? new ReadState(true, 0) : new ReadState(false, last), _library.States[(Tom.Id, One.Id)]);
+    }
+
+    [Fact]
+    public async Task UnChapitreTermineLeResteQuandOnLeRelit()
+    {
+        _fake.Reads[("tom", 1)] = (10, true);
+
+        _sync.OnPage(Tom, One, 5);
+        _sync.OnClosed(Tom, One);
+        await _sync.RunAsync(default);
+
+        Assert.True(_fake.Reads[("tom", 1)].Completed);
+        Assert.Equal(new ReadState(true, 0), _library.States[(Tom.Id, One.Id)]);
+    }
+
+    [Fact]
+    public async Task UneLectureDansUneApplicationArriveDansJellyfin()
+    {
+        _fake.Reads[("tom", 1)] = (7, false);
+        _sync.OnRemote(TomId, 42, [1]);
+        await _sync.RunAsync(default);
+        Assert.Empty(_library.States); // courte attente, pour ne pas écrire chaque page
+
+        await LaterAsync(3);
+        Assert.Equal(new ReadState(false, 7), Assert.Single(_library.States).Value);
+
+        // La page suivante ne relit pas toute la série.
+        _fake.ReadCalls.Clear();
+        _fake.Reads[("tom", 1)] = (8, false);
+        _sync.OnRemote(TomId, 42, [1]);
+        await LaterAsync(3);
+        Assert.Equal(new ReadState(false, 8), _library.States[(Tom.Id, One.Id)]);
+        Assert.Equal(["GET /api/v1/read/chapters/1"], _fake.ReadCalls);
+    }
+
+    [Fact]
+    public async Task LApplicationNInterromptPasUneLectureOuverteDansJellyfin()
+    {
+        _sync.OnPage(Tom, One, 5);
+        await _sync.RunAsync(default);
+        _library.States.Clear();
+
+        _fake.Reads[("tom", 1)] = (9, false);
+        _sync.OnRemote(TomId, 42, [1]);
+        await LaterAsync(3);
+        Assert.Empty(_library.States);
+
+        // À la fermeture, la lecture la plus récente gagne.
+        _sync.OnClosed(Tom, One);
+        await _sync.RunAsync(default);
+        Assert.Equal((9, false), _fake.Reads[("tom", 1)]);
+        Assert.Equal(new ReadState(false, 9), _library.States[(Tom.Id, One.Id)]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MarquerLuOuNonLuEstEnvoye(bool read)
+    {
+        _fake.Reads[("tom", 1)] = (3, !read);
+
+        _sync.OnMarked(Tom, One, read);
+        await _sync.RunAsync(default);
+
+        Assert.Equal(read, _fake.Reads.ContainsKey(("tom", 1)));
+    }
+
+    [Fact]
+    public async Task LaPremiereCopiePartDeMangarr()
+    {
+        _library.States[(Tom.Id, Two.Id)] = new ReadState(true, 0); // seulement ouvert dans Jellyfin
+        _library.States[(Tom.Id, Stranger.Id)] = new ReadState(true, 0);
+        _library.States[(Lea.Id, Two.Id)] = new ReadState(true, 0);
+        _fake.Reads[("tom", 1)] = (10, true);
+
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+
+        Assert.Equal(new ReadState(true, 0), _library.States[(Tom.Id, One.Id)] with { Page = 0 });
+        Assert.Equal(ReadState.Unread, _library.States[(Tom.Id, Two.Id)]);
+        Assert.True(_library.States[(Tom.Id, Stranger.Id)].Completed); // inconnu de Mangarr
+        Assert.True(_library.States[(Lea.Id, Two.Id)].Completed); // pas autorisée
+        Assert.DoesNotContain("GET /api/v1/series/50/chapters", _fake.ReadCalls);
+    }
+
+    [Fact]
+    public async Task UnePanneDeMangarrNePerdPasLaLecture()
+    {
+        _fake.Down = true;
+        _sync.OnPage(Tom, One, 5);
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+        Assert.Empty(_library.States); // la copie complète attend que la page soit envoyée
+
+        _fake.Down = false;
+        await LaterAsync(31);
+        Assert.Equal((5, false), _fake.Reads[("tom", 1)]);
+        Assert.Equal(new ReadState(false, 5), _library.States[(Tom.Id, One.Id)]);
+    }
+
+    [Fact]
+    public async Task UnNouveauFichierPrendLEtatConnu()
+    {
+        _fake.Reads[("tom", 2)] = (0, true);
+
+        _sync.OnAdded(Two);
+        await LaterAsync(16);
+
+        Assert.True(_library.States[(Tom.Id, Two.Id)].Completed);
+    }
+
+    [Fact]
+    public async Task UnMangaInconnuOuUnePersonneNonAutoriseeNeSontPasTouches()
+    {
+        _sync.OnPage(Tom, Stranger, 5);
+        _sync.OnClosed(Tom, Stranger);
+        _sync.OnPage(Lea, One, 5);
+        _sync.OnClosed(Lea, One);
+        await _sync.RunAsync(default);
+
+        Assert.Empty(_library.States);
+        Assert.Empty(_fake.Reads);
+        Assert.DoesNotContain(_fake.Users, u => u.Name == "lea");
+    }
+
+    [Fact]
+    public async Task CoupeeElleNeFaitRien()
+    {
+        _configuration.SyncReading = false;
+        _sync.OnPage(Tom, One, 5);
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+
+        Assert.Empty(_library.States);
+        Assert.Empty(_fake.ReadCalls);
+        Assert.Equal(string.Empty, _sync.Signature());
+    }
+
+    private Task LaterAsync(int seconds)
+    {
+        _time.Now += TimeSpan.FromSeconds(seconds);
+        return _sync.RunAsync(default);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class Library : ILocalLibrary
+    {
+        public Dictionary<(Guid User, Guid Book), ReadState> States { get; } = [];
+
+        public IEnumerable<JellyfinUser> Users() => [Tom, Lea];
+
+        public IReadOnlyList<LocalBook> Books() => [One, Two, Stranger];
+
+        public void Save(JellyfinUser user, LocalBook book, ReadState state, DateTime? readAt) => States[(user.Id, book.Id)] = state;
+    }
+}

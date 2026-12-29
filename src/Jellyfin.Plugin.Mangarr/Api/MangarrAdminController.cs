@@ -31,6 +31,10 @@ public sealed class SettingsInput : ConnectionInput
     [JsonPropertyName("allowedUserIds")]
     public List<Guid>? AllowedUserIds { get; set; }
 
+    /// <summary>Absent : garder le réglage actuel.</summary>
+    [JsonPropertyName("syncReading")]
+    public bool? SyncReading { get; set; }
+
     [JsonPropertyName("homeShelves")]
     public List<string>? HomeShelves { get; set; }
 
@@ -79,6 +83,7 @@ public class MangarrAdminController : ApiBase
             hasApiKey = !string.IsNullOrEmpty(_store.ApiKey),
             groupId = configuration.GroupId,
             allowAllUsers = configuration.AllowAllUsers,
+            syncReading = configuration.SyncReading,
             homeShelves = configuration.HomeShelves,
             homePosition = configuration.HomePosition,
             pageAvailable = WebInjectionService.Registered,
@@ -134,6 +139,7 @@ public class MangarrAdminController : ApiBase
         plugin.Configuration.GroupId = input.GroupId;
         plugin.Configuration.AllowAllUsers = input.AllowAllUsers;
         plugin.Configuration.AllowedUserIds = input.AllowedUserIds?.Distinct().ToArray() ?? [];
+        plugin.Configuration.SyncReading = input.SyncReading ?? plugin.Configuration.SyncReading;
         plugin.Configuration.HomeShelves = DiscoverService.Shelves.Where(s => input.HomeShelves?.Contains(s) == true).ToArray();
         plugin.Configuration.HomePosition = Math.Clamp(input.HomePosition, 0, 50);
         plugin.SaveConfiguration();

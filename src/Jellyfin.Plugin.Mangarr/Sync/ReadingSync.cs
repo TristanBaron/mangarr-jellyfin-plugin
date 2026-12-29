@@ -1,0 +1,440 @@
+using System.Globalization;
+using Jellyfin.Plugin.Mangarr.Accounts;
+using Jellyfin.Plugin.Mangarr.Configuration;
+using Jellyfin.Plugin.Mangarr.Mangarr;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.Mangarr.Sync;
+
+/// <summary>
+/// Garde la même progression de lecture dans Jellyfin et dans Mangarr, où écrivent les applications Komga.
+/// Mangarr fait référence : ce qui est lu dans Jellyfin lui est envoyé, puis son état est recopié dans Jellyfin.
+/// Les méthodes <c>On…</c> notent un changement depuis n'importe quel fil ; <see cref="RunAsync"/> les traite un par un.
+/// </summary>
+public sealed class ReadingSync
+{
+    private static readonly TimeSpan Retry = TimeSpan.FromSeconds(30);
+
+    // Une application envoie chaque page : on attend une courte pause pour n'écrire que la dernière.
+    private static readonly TimeSpan RemotePause = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan AddedPause = TimeSpan.FromSeconds(15);
+
+    // Le lecteur de Jellyfin se signale toutes les dix secondes tant qu'il est ouvert.
+    private static readonly TimeSpan OpenFor = TimeSpan.FromSeconds(45);
+
+    private readonly AccountService _accounts;
+    private readonly AccountStore _store;
+    private readonly Func<PluginConfiguration> _configuration;
+    private readonly ILocalLibrary _library;
+    private readonly ChapterIndex _index;
+    private readonly TimeProvider _time;
+    private readonly ILogger<ReadingSync> _logger;
+
+    private readonly Lock _lock = new();
+    private readonly Dictionary<(Guid User, Guid Book), Opened> _open = [];
+    private readonly Dictionary<(Guid User, Guid Book), LocalChange> _local = [];
+    private readonly Dictionary<(long User, long Series), RemoteChange> _remote = [];
+    private readonly Dictionary<Guid, LocalBook> _added = [];
+    private DateTimeOffset _addedDue;
+    private DateTimeOffset? _fullDue;
+
+    public ReadingSync(
+        MangarrClient client,
+        AccountService accounts,
+        AccountStore store,
+        Func<PluginConfiguration> configuration,
+        ILocalLibrary library,
+        TimeProvider time,
+        ILogger<ReadingSync> logger)
+    {
+        _accounts = accounts;
+        _store = store;
+        _configuration = configuration;
+        _library = library;
+        _index = new ChapterIndex(client, library, time);
+        _time = time;
+        _logger = logger;
+    }
+
+    public bool Enabled => Server.Length > 0;
+
+    /// <summary>Adresse de Mangarr, vide si la synchronisation est coupée ou pas encore réglée.</summary>
+    public string Server
+    {
+        get
+        {
+            var configuration = _configuration();
+            return configuration.SyncReading && MangarrClient.TryParseUrl(configuration.MangarrUrl, out _) && !string.IsNullOrEmpty(_store.ApiKey)
+                ? configuration.MangarrUrl
+                : string.Empty;
+        }
+    }
+
+    /// <summary>Change quand le serveur ou les personnes à synchroniser changent.</summary>
+    public string Signature() => Enabled
+        ? Server + "|" + string.Join(',', Linked().Select(l => $"{l.Value.Id:N}={l.Key}").Order(StringComparer.Ordinal))
+        : string.Empty;
+
+    /// <param name="page">Page affichée par le lecteur de Jellyfin, à partir de 1.</param>
+    public void OnPage(JellyfinUser user, LocalBook book, int page)
+    {
+        if (page < 1 || !IsFollowed(user))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            var key = (user.Id, book.Id);
+            var before = _open.GetValueOrDefault(key);
+            _open[key] = new Opened(page, _time.GetUtcNow());
+
+            // Ouvrir un chapitre sans tourner de page ne dit rien, et ne doit pas faire perdre la page enregistrée.
+            var turned = page > 1 || before is { Page: > 1 };
+            if (before?.Page == page && turned)
+            {
+                return;
+            }
+
+            var waiting = _local.GetValueOrDefault(key);
+            _local[key] = new LocalChange(user, book, turned ? page : waiting?.Page, turned ? null : waiting?.Read, _time.GetUtcNow());
+        }
+    }
+
+    /// <summary>Le lecteur s'est fermé. Jellyfin vient d'oublier la page, et parfois de marquer le chapitre « lu » : il faut rétablir l'état.</summary>
+    public void OnClosed(JellyfinUser user, LocalBook book)
+    {
+        if (!IsFollowed(user))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            var key = (user.Id, book.Id);
+            _open.Remove(key, out var opened);
+            var waiting = _local.GetValueOrDefault(key);
+            // La page déjà envoyée ne l'est pas une seconde fois : la personne a pu continuer ailleurs, lecteur resté ouvert.
+            _local[key] = new LocalChange(user, book, waiting?.Page, waiting?.Read, _time.GetUtcNow(), opened?.Page ?? 0);
+        }
+    }
+
+    /// <summary>La personne a marqué elle-même un chapitre lu ou non lu.</summary>
+    public void OnMarked(JellyfinUser user, LocalBook book, bool read)
+    {
+        if (!IsFollowed(user))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            _local[(user.Id, book.Id)] = new LocalChange(user, book, null, read, _time.GetUtcNow());
+        }
+    }
+
+    public void OnRemote(long mangarrUserId, long seriesId, IReadOnlyCollection<long> chapterIds)
+    {
+        lock (_lock)
+        {
+            var key = (mangarrUserId, seriesId);
+            var chapters = _remote.TryGetValue(key, out var waiting) ? waiting.Chapters : [];
+            chapters.UnionWith(chapterIds);
+            // L'échéance ne recule pas : une lecture continue finit quand même par s'afficher.
+            _remote[key] = new RemoteChange(chapters, waiting?.Due ?? _time.GetUtcNow() + RemotePause);
+        }
+    }
+
+    public void OnAdded(LocalBook book)
+    {
+        lock (_lock)
+        {
+            _added[book.Id] = book;
+            _addedDue = _time.GetUtcNow() + AddedPause;
+        }
+    }
+
+    /// <summary>Demande de recopier toute la progression connue de Mangarr.</summary>
+    public void RequestFull()
+    {
+        lock (_lock)
+        {
+            _fullDue = _time.GetUtcNow();
+        }
+    }
+
+    /// <summary>Traite ce qui est arrivé à échéance.</summary>
+    public async Task RunAsync(CancellationToken ct)
+    {
+        if (!Enabled)
+        {
+            lock (_lock)
+            {
+                _open.Clear();
+                _local.Clear();
+                _remote.Clear();
+                _added.Clear();
+            }
+
+            return;
+        }
+
+        foreach (var change in Due(_local, c => c.Due))
+        {
+            await SendAsync(change, ct).ConfigureAwait(false);
+        }
+
+        foreach (var (key, change) in DuePairs(_remote, c => c.Due))
+        {
+            try
+            {
+                await ReceiveAsync(key.User, key.Series, change.Chapters, ct).ConfigureAwait(false);
+            }
+            catch (MangarrException e)
+            {
+                Postponed(e);
+                RequestFullLater();
+            }
+        }
+
+        await AddedAsync(ct).ConfigureAwait(false);
+        await FullAsync(ct).ConfigureAwait(false);
+    }
+
+    private bool IsFollowed(JellyfinUser user) => Enabled && _configuration().IsAllowed(user.Id);
+
+    private Dictionary<long, JellyfinUser> Linked()
+    {
+        var linked = new Dictionary<long, JellyfinUser>();
+        foreach (var user in _library.Users().Where(u => _configuration().IsAllowed(u.Id)))
+        {
+            if (_store.Get(user.Id) is { State: AccountState.Ready } account)
+            {
+                linked[account.MangarrUserId] = user;
+            }
+        }
+
+        return linked;
+    }
+
+    private async Task SendAsync(LocalChange change, CancellationToken ct)
+    {
+        try
+        {
+            if (await _index.ChapterOfAsync(change.Book, ct).ConfigureAwait(false) is not { } chapter)
+            {
+                return; // pas un manga de Mangarr : Jellyfin garde son fonctionnement habituel
+            }
+
+            var path = ChapterPath(chapter);
+            if (change.Read is { } read)
+            {
+                await _accounts.CallAsync<NoContent>(change.User, HttpMethod.Put, path + "/mark", new { read, scope = "chapter" }, ct).ConfigureAwait(false);
+                if (change.Closed is null)
+                {
+                    return; // Jellyfin a déjà le bon état
+                }
+            }
+
+            var state = await StateAsync(change.User, chapter, ct).ConfigureAwait(false);
+            // Avec deux pages côte à côte, le lecteur s'arrête à l'avant-dernière.
+            var finished = state.Pages > 2 && change.Closed == state.Pages - 1;
+            if ((finished ? state.Pages : change.Page) is { } page && page <= state.Pages)
+            {
+                var completed = page == state.Pages;
+                await _accounts.CallAsync<NoContent>(change.User, HttpMethod.Put, path + "/progress", new { page, completed }, ct).ConfigureAwait(false);
+                state = state with { State = state.State.Completed || completed ? new ReadState(true, 0) : new ReadState(false, page) };
+            }
+
+            _library.Save(change.User, change.Book, state.State, change.Page is null && change.Read is null ? null : _time.GetUtcNow().UtcDateTime);
+        }
+        catch (MangarrException e) when (e.Status >= 500)
+        {
+            Postponed(e);
+            lock (_lock)
+            {
+                // Un changement plus récent du même chapitre remplace celui-ci.
+                _local.TryAdd((change.User.Id, change.Book.Id), change with { Due = _time.GetUtcNow() + Retry });
+            }
+        }
+        catch (MangarrException e)
+        {
+            if (e.Status == 404)
+            {
+                _index.Forget(change.Book);
+            }
+
+            // Un compte à lier ou à réparer se voit déjà dans les réglages : inutile de le répéter à chaque page.
+            var level = e.Code.StartsWith("account_", StringComparison.Ordinal) ? LogLevel.Debug : LogLevel.Warning;
+            _logger.Log(level, e, "La lecture de {User} n'a pas pu être envoyée à Mangarr", change.User.Name);
+        }
+    }
+
+    private async Task ReceiveAsync(long mangarrUserId, long seriesId, HashSet<long> chapters, CancellationToken ct)
+    {
+        if (!Linked().TryGetValue(mangarrUserId, out var user))
+        {
+            return;
+        }
+
+        // Le cas courant, une page tournée dans un chapitre connu, ne relit pas toute la série.
+        if (chapters.Count <= 3 && chapters.All(c => _index.BooksOf(c).Count > 0))
+        {
+            foreach (var chapter in chapters)
+            {
+                var books = _index.BooksOf(chapter).Where(b => !IsOpen(user, b)).ToList();
+                if (books.Count > 0)
+                {
+                    var state = await StateAsync(user, chapter, ct).ConfigureAwait(false);
+                    books.ForEach(b => _library.Save(user, b, state.State, _time.GetUtcNow().UtcDateTime));
+                }
+            }
+
+            return;
+        }
+
+        if ((await _index.SeriesAsync(ct).ConfigureAwait(false)).FirstOrDefault(s => s.Id == seriesId) is { } series)
+        {
+            await CopyAsync(series, new Dictionary<long, JellyfinUser> { [mangarrUserId] = user }, chapters, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task AddedAsync(CancellationToken ct)
+    {
+        List<LocalBook> books;
+        lock (_lock)
+        {
+            if (_added.Count == 0 || _addedDue > _time.GetUtcNow())
+            {
+                return;
+            }
+
+            books = [.. _added.Values];
+            _added.Clear();
+        }
+
+        try
+        {
+            var linked = Linked();
+            foreach (var series in linked.Count == 0 ? [] : await _index.SeriesOfAsync(books, ct).ConfigureAwait(false))
+            {
+                await CopyAsync(series, linked, null, ct).ConfigureAwait(false);
+            }
+        }
+        catch (MangarrException e)
+        {
+            Postponed(e);
+            RequestFullLater();
+        }
+    }
+
+    private async Task FullAsync(CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            // Ce qui attend d'être envoyé doit passer avant, sinon l'ancien état de Mangarr l'effacerait.
+            if (_fullDue is null || _fullDue > _time.GetUtcNow() || _local.Count > 0)
+            {
+                return;
+            }
+
+            _fullDue = null;
+        }
+
+        var linked = Linked();
+        if (linked.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _index.Clear();
+            var series = await _index.SeriesOfAsync(_library.Books(), ct).ConfigureAwait(false);
+            foreach (var one in series)
+            {
+                await CopyAsync(one, linked, null, ct).ConfigureAwait(false);
+            }
+
+            _logger.LogInformation("Progression de lecture synchronisée avec Mangarr : {Series} séries, {Users} personnes", series.Count, linked.Count);
+        }
+        catch (MangarrException e)
+        {
+            Postponed(e);
+            RequestFullLater();
+        }
+    }
+
+    /// <summary>Recopie dans Jellyfin l'état des chapitres d'une série, ou de quelques-uns seulement.</summary>
+    private async Task CopyAsync(SeriesFolder series, Dictionary<long, JellyfinUser> users, HashSet<long>? only, CancellationToken ct)
+    {
+        foreach (var (chapter, books) in await _index.ChaptersAsync(series, ct).ConfigureAwait(false))
+        {
+            if (only?.Contains(chapter.Id) == false)
+            {
+                continue;
+            }
+
+            foreach (var (id, user) in books.Count == 0 ? [] : users)
+            {
+                var read = chapter.ReadBy?.Find(r => r.UserId == id);
+                var state = read is null ? ReadState.Unread : new ReadState(read.Completed, read.Page);
+                foreach (var book in books.Where(b => !IsOpen(user, b)))
+                {
+                    _library.Save(user, book, state, read?.ReadAt?.UtcDateTime ?? (only is null ? null : _time.GetUtcNow().UtcDateTime));
+                }
+            }
+        }
+    }
+
+    private async Task<(ReadState State, int Pages)> StateAsync(JellyfinUser user, long chapter, CancellationToken ct)
+    {
+        var read = await _accounts.CallAsync<ChapterReading>(user, HttpMethod.Get, ChapterPath(chapter), null, ct).ConfigureAwait(false);
+        return (new ReadState(read.Progress?.Completed == true, read.Progress?.Page ?? 0), read.Pages?.Count ?? 0);
+    }
+
+    /// <summary>La personne lit ce chapitre dans Jellyfin, ou ce qu'elle y a lu attend d'être envoyé.</summary>
+    private bool IsOpen(JellyfinUser user, LocalBook book)
+    {
+        lock (_lock)
+        {
+            var key = (user.Id, book.Id);
+            return _local.ContainsKey(key) || (_open.TryGetValue(key, out var opened) && _time.GetUtcNow() - opened.At < OpenFor);
+        }
+    }
+
+    private void Postponed(MangarrException e) => _logger.LogWarning("Synchronisation de lecture reportée : {Reason}", e.Message);
+
+    private void RequestFullLater()
+    {
+        lock (_lock)
+        {
+            _fullDue ??= _time.GetUtcNow() + Retry;
+        }
+    }
+
+    private List<TValue> Due<TKey, TValue>(Dictionary<TKey, TValue> source, Func<TValue, DateTimeOffset> due)
+        where TKey : notnull => DuePairs(source, due).ConvertAll(p => p.Value);
+
+    private List<KeyValuePair<TKey, TValue>> DuePairs<TKey, TValue>(Dictionary<TKey, TValue> source, Func<TValue, DateTimeOffset> due)
+        where TKey : notnull
+    {
+        lock (_lock)
+        {
+            var ready = source.Where(p => due(p.Value) <= _time.GetUtcNow()).ToList();
+            ready.ForEach(p => source.Remove(p.Key));
+            return ready;
+        }
+    }
+
+    private static string ChapterPath(long chapter) => "api/v1/read/chapters/" + chapter.ToString(CultureInfo.InvariantCulture);
+
+    private sealed record Opened(int Page, DateTimeOffset At);
+
+    /// <param name="Page">Page à envoyer.</param>
+    /// <param name="Read">Choix de la personne : lu ou non lu.</param>
+    /// <param name="Closed">Le lecteur est fermé, sur cette page (0 si elle est inconnue).</param>
+    private sealed record LocalChange(JellyfinUser User, LocalBook Book, int? Page, bool? Read, DateTimeOffset Due, int? Closed = null);
+
+    private sealed record RemoteChange(HashSet<long> Chapters, DateTimeOffset Due);
+}

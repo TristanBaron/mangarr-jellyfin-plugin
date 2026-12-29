@@ -150,4 +150,26 @@ public sealed record SeriesStats(int FileCount, int MissingCount);
 
 public sealed record SeriesDetails(SeriesStats? Stats);
 
+public sealed record SeriesEdition(long Id);
+
+/// <param name="Path">Dossier de la série sous son dossier racine.</param>
+public sealed record SeriesFolder(long Id, string Path, List<SeriesEdition>? Editions = null);
+
+/// <param name="RelativePath">Chemin du fichier dans le dossier de la série.</param>
+public sealed record ChapterFile(string RelativePath);
+
+public sealed record ChapterReader(long UserId, bool Completed, int Page, DateTimeOffset? ReadAt);
+
+public sealed record ChapterDetails(long Id, ChapterFile? File, List<ChapterReader>? ReadBy);
+
+public sealed record ReadPage(int Number);
+
+public sealed record ReadPosition(int Page, bool Completed);
+
+public sealed record ChapterReading(List<ReadPage>? Pages, ReadPosition? Progress);
+
+public sealed record ReadingChanged(long UserId, List<long>? ChapterIds);
+
+public sealed record MangarrEvent(string? Type, long SeriesId, ReadingChanged? Payload);
+
 public sealed record CreatedRequest(MangarrRequest Request, bool Joined);

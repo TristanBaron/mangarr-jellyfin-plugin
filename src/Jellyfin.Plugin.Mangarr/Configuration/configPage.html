@@ -49,12 +49,19 @@
                     <div class="fieldDescription">0 : tout en haut. 3 : juste après la troisième section de l'accueil.</div>
                 </div>
 
+                <h3>5. Progression de lecture</h3>
+                <label class="emby-checkbox-label">
+                    <input is="emby-checkbox" type="checkbox" id="mangarrSync" />
+                    <span>Synchroniser la lecture entre Jellyfin et Mangarr</span>
+                </label>
+                <div class="fieldDescription">Pour les utilisateurs autorisés : la page et les chapitres lus restent les mêmes dans Jellyfin et dans les applications reliées à Mangarr. Jellyfin doit afficher les fichiers rangés par Mangarr. À l'activation, l'état connu de Mangarr remplace celui de Jellyfin pour ces mangas.</div>
+
                 <button is="emby-button" type="submit" class="raised button-submit block"><span>Enregistrer</span></button>
                 <p id="mangarrError" role="alert" style="color:#f28b82"></p>
             </form>
 
             <form id="mangarrSignInForm" style="display:none">
-                <h3>5. Se connecter à Mangarr avec Jellyfin</h3>
+                <h3>6. Se connecter à Mangarr avec Jellyfin</h3>
                 <p id="mangarrSignInState"></p>
                 <div class="inputContainer">
                     <input is="emby-input" type="url" id="mangarrJellyfinUrl" label="Adresse de Jellyfin" required autocomplete="off" />
@@ -212,6 +219,7 @@
                         ? 'Une clé est enregistrée. Laisse vide pour la garder.'
                         : 'Dans Mangarr : Settings, puis la section de la clé API. Elle reste sur le serveur Jellyfin.';
                     find('mangarrAll').checked = data.allowAllUsers;
+                    find('mangarrSync').checked = data.syncReading;
                     page.querySelectorAll('[data-shelf]').forEach(function (box) { box.checked = data.homeShelves.indexOf(box.dataset.shelf) >= 0; });
                     find('mangarrPosition').value = data.homePosition;
                     find('mangarrNoPage').style.display = data.pageAvailable ? 'none' : '';
@@ -233,6 +241,7 @@
                 var body = connection();
                 body.groupId = Number(find('mangarrGroup').value) || 0;
                 body.allowAllUsers = find('mangarrAll').checked;
+                body.syncReading = find('mangarrSync').checked;
                 body.allowedUserIds = Array.from(find('mangarrUsers').querySelectorAll('[data-user]'))
                     .filter(function (box) { return box.checked; }).map(function (box) { return box.dataset.user; });
                 body.homeShelves = Array.from(page.querySelectorAll('[data-shelf]'))

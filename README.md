@@ -10,6 +10,7 @@ Plugin Jellyfin pour rechercher et demander des mangas à [Mangarr](https://gith
 - Suivi de ses demandes : en attente, acceptée, disponible, refusée.
 - Progression des téléchargements de ses demandes, si son groupe Mangarr le permet.
 - Choix de la bonne série par la personne elle-même quand Mangarr n'en est pas sûr, si son groupe Mangarr le permet.
+- Même progression de lecture dans Jellyfin et dans les applications reliées à Mangarr, à la page près.
 - L'administrateur choisit qui peut faire des demandes.
 - Clés pour lire sur son téléphone avec Paperback, Mihon ou une autre application compatible Komga.
 - En option, connexion à Mangarr avec son compte Jellyfin.
@@ -66,9 +67,19 @@ Quand aucune source ne ressemble assez au titre demandé, Mangarr laisse la dema
 
 L'onglet **Applications** de la page Mangas crée une clé par appareil et affiche l'adresse à recopier. Dans Mangarr, il faut d'abord ouvrir **Settings → Reading apps**, autoriser les applications Komga et renseigner l'adresse qu'elles doivent utiliser.
 
+## Synchroniser la lecture
+
+Une page tournée dans Jellyfin arrive dans Mangarr, donc dans les applications Komga qui y sont reliées, et inversement, en quelques secondes. **Reprendre** ouvre le chapitre à la bonne page des deux côtés. L'option est active par défaut et se coupe dans **Tableau de bord → Mangarr**, partie 5.
+
+- La bibliothèque de livres de Jellyfin doit afficher les fichiers rangés par Mangarr. L'emplacement du dossier peut être différent sur chaque serveur, mais pas les noms des dossiers et des fichiers. Les autres livres ne sont pas touchés.
+- Seuls les fichiers CBZ sont suivis, pour les utilisateurs autorisés qui ont déjà un compte Mangarr.
+- À l'activation, l'état connu de Mangarr remplace celui de Jellyfin : un chapitre marqué lu seulement dans Jellyfin redevient non lu.
+- Ensuite, la lecture la plus récente l'emporte. Un chapitre terminé le reste, sauf si la personne le marque non lu.
+- Si Mangarr ne répond pas, les pages lues dans Jellyfin sont envoyées dès son retour, tant que Jellyfin n'a pas redémarré entre-temps.
+
 ## Se connecter à Mangarr avec Jellyfin
 
-Dans **Tableau de bord → Mangarr**, partie 5, indique les deux adresses puis choisis **Activer**. Le plugin règle Mangarr tout seul et sa page de connexion propose alors « Se connecter avec Jellyfin ».
+Dans **Tableau de bord → Mangarr**, partie 6, indique les deux adresses puis choisis **Activer**. Le plugin règle Mangarr tout seul et sa page de connexion propose alors « Se connecter avec Jellyfin ».
 
 - L'adresse de Jellyfin doit être celle que les gens ouvrent dans leur navigateur, et le serveur Mangarr doit pouvoir la joindre.
 - Seuls les utilisateurs autorisés dans le plugin peuvent se connecter ainsi, avec leur compte Mangarr lié.
@@ -96,8 +107,8 @@ dotnet test
 Pour publier une version, change son numéro dans `Directory.Build.props`, enregistre le commit, puis pousse un tag annoté du même numéro. GitHub lance les tests, crée l'archive et met à jour le catalogue de Jellyfin. Le message du tag sert de notes de version.
 
 ```powershell
-git tag -a v0.6.0.0 -m "Show download progress and move Mangas up in the menu"
-git push origin main v0.6.0.0
+git tag -a v0.7.0.0 -m "Sync reading progress between Jellyfin and Mangarr"
+git push origin main v0.7.0.0
 ```
 
 ## Versions
@@ -110,6 +121,7 @@ git push origin main v0.6.0.0
 | 0.4 | Entrée dans le menu, mangas sur la page d'accueil |
 | 0.5 | Choix de la bonne série quand Mangarr n'en est pas sûr |
 | 0.6 | Progression des téléchargements, entrée du menu sous Accueil |
+| 0.7 | Progression de lecture synchronisée entre Jellyfin et Mangarr |
 | 1.0 | Version stable |
 
 ## Licence
