@@ -214,7 +214,10 @@
         scroller.className = 'padded-top-focusscale padded-bottom-focusscale emby-scroller';
         scroller.dataset.horizontal = 'true';
         scroller.dataset.centerfocus = 'card';
-        scroller.append(el('div', { class: 'focuscontainer-x itemsContainer scrollSlider' }, ...cards));
+        const items = el('div', { class: 'focuscontainer-x itemsContainer scrollSlider' }, ...cards);
+        // Jellyfin les appelle sur chaque rangée de l'accueil en le quittant ou en y revenant : sans elles, il plante.
+        items.pause = items.resume = () => Promise.resolve();
+        scroller.append(items);
         return scroller;
     }
 
