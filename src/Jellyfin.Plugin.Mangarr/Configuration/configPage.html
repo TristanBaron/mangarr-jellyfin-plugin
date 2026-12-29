@@ -149,9 +149,20 @@
                 if (question && !window.confirm(question)) return;
                 showError('');
                 Dashboard.showLoadingMsg();
-                api('Users/' + user.id + '/' + operation, 'POST').then(load)
+                api('Users/' + user.id + '/' + operation, 'POST').then(refreshUsers)
                     .catch(function (error) { showError(error.message); })
                     .finally(function () { Dashboard.hideLoadingMsg(); });
+            }
+
+            /** Relit seulement l'état des comptes : les réglages pas encore enregistrés restent dans la page. */
+            function refreshUsers() {
+                return api('Settings').then(function (data) {
+                    var checked = {};
+                    find('mangarrUsers').querySelectorAll('[data-user]').forEach(function (box) { checked[box.dataset.user] = box.checked; });
+                    settings.users = data.users;
+                    settings.users.forEach(function (user) { if (user.id in checked) user.allowed = checked[user.id]; });
+                    showUsers();
+                });
             }
 
             function action(label, run) {
@@ -215,7 +226,11 @@
                 find('mangarrSignInError').textContent = '';
                 Dashboard.showLoadingMsg();
                 api('SignIn', 'PUT', { enabled: enabled, jellyfinUrl: find('mangarrJellyfinUrl').value.trim(), mangarrUrl: find('mangarrBrowserUrl').value.trim() })
-                    .then(load)
+                    .then(function () { return api('Settings'); })
+                    .then(function (data) {
+                        settings.signIn = data.signIn;
+                        showSignIn();
+                    })
                     .catch(function (error) { find('mangarrSignInError').textContent = error.message; })
                     .finally(function () { Dashboard.hideLoadingMsg(); });
             }
