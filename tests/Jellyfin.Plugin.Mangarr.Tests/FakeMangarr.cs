@@ -391,6 +391,11 @@ public sealed class FakeMangarr : IAsyncDisposable
                     return Error(c, 400, "bad username");
                 }
 
+                if ((long)body["groupId"]! > 2)
+                {
+                    return Error(c, 400, "constraint failed: FOREIGN KEY constraint failed (787)");
+                }
+
                 var created = new Account(_next++, name, (string)body["password"]!, (long)body["groupId"]!);
                 Users.Add(created);
                 return c.Response.WriteAsJsonAsync(new { id = created.Id, username = created.Name, groupId = created.GroupId });

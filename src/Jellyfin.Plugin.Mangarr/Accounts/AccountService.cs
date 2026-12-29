@@ -249,11 +249,22 @@ public sealed partial class AccountService
 
         var password = NewPassword();
         // Sans annulation : un compte créé mais non enregistré deviendrait un faux conflit.
-        var created = await _client.AdminAsync<MangarrUser>(
-            HttpMethod.Post,
-            UsersPath,
-            new { username = name, password, displayName = user.Name, groupId },
-            CancellationToken.None).ConfigureAwait(false);
+        MangarrUser created;
+        try
+        {
+            created = await _client.AdminAsync<MangarrUser>(
+                HttpMethod.Post,
+                UsersPath,
+                new { username = name, password, displayName = user.Name, groupId },
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (MangarrException e) when (e.Code == "refused")
+        {
+            // Le plus souvent, le groupe choisi n'existe plus : le détail de Mangarr n'aide que l'administrateur.
+            _logger.LogWarning("Mangarr refuse de créer le compte {Name} dans le groupe {GroupId} : {Reason}", name, groupId, e.Message);
+            throw new MangarrException(409, "account_refused", "Ton compte Mangarr n'a pas pu être créé. Un administrateur doit vérifier le groupe choisi dans les réglages du plugin.", e);
+        }
+
         var account = new MangarrAccount(AccountState.Ready, created.Username, created.Id, password, Fresh: true);
         _store.Set(user.Id, account);
         _sessions.TryRemove(user.Id, out _);

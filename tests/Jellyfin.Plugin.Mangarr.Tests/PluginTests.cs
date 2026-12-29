@@ -82,6 +82,20 @@ public sealed class PluginTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UnGroupeDisparuDonneUnMessageClair()
+    {
+        _configuration.GroupId = 99;
+        var error = await Assert.ThrowsAsync<MangarrException>(() => _mangas.RequestsAsync(Tom, default));
+
+        Assert.Equal("account_refused", error.Code);
+        Assert.DoesNotContain("constraint", error.Message, StringComparison.Ordinal);
+
+        // Dès que le groupe est corrigé, le compte se crée normalement.
+        _configuration.GroupId = 2;
+        Assert.Empty(await _mangas.RequestsAsync(Tom, default));
+    }
+
+    [Fact]
     public async Task UnAdministrateurMangarrNePeutPasEtreLie()
     {
         await Assert.ThrowsAsync<MangarrException>(() => _mangas.RequestsAsync(Patron, default));
