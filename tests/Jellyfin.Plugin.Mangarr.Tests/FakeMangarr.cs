@@ -55,6 +55,9 @@ public sealed class FakeMangarr : IAsyncDisposable
 
     public bool Down { get; set; }
 
+    /// <summary>Chapitre dont l'archive est abîmée : ses pages ne se chargent jamais.</summary>
+    public long DamagedChapter { get; set; }
+
     public int MissingChapters { get; set; } = 6;
 
     public int SeriesCalls { get; private set; }
@@ -234,6 +237,11 @@ public sealed class FakeMangarr : IAsyncDisposable
                 var parts = c.Request.Path.Value!.Split('/');
                 var key = (user, long.Parse(parts[5]));
                 ReadCalls.Add($"{route} {body?.ToJsonString()}".TrimEnd());
+                if (key.Item2 == DamagedChapter)
+                {
+                    return Error(c, 502, "zip: not a valid zip file");
+                }
+
                 Reads.TryGetValue(key, out var read);
                 if (parts.Length == 6)
                 {

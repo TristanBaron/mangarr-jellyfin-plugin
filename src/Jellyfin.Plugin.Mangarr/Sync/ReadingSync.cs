@@ -14,6 +14,7 @@ namespace Jellyfin.Plugin.Mangarr.Sync;
 public sealed class ReadingSync
 {
     private static readonly TimeSpan Retry = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan UsersFresh = TimeSpan.FromMinutes(1);
 
     // Une application envoie chaque page : on attend une courte pause pour n'écrire que la dernière.
@@ -163,6 +164,11 @@ public sealed class ReadingSync
         {
             _fullDue = _time.GetUtcNow();
             _users = null;
+            // Mangarr est revenu ou un compte a changé : ce qui attend n'a plus de raison d'attendre.
+            foreach (var (key, change) in _local.ToList())
+            {
+                _local[key] = change with { Due = _time.GetUtcNow() };
+            }
         }
     }
 
@@ -281,10 +287,11 @@ public sealed class ReadingSync
         catch (MangarrException e) when (e.Status >= 500)
         {
             Postponed(e);
+            var delay = TimeSpan.FromTicks(Math.Min(Retry.Ticks << Math.Min(change.Tries, 10), LongestRetry.Ticks));
             lock (_lock)
             {
                 // Un changement plus récent du même chapitre remplace celui-ci.
-                _local.TryAdd((change.User.Id, change.Book.Id), change with { Due = _time.GetUtcNow() + Retry });
+                _local.TryAdd((change.User.Id, change.Book.Id), change with { Due = _time.GetUtcNow() + delay, Tries = change.Tries + 1 });
             }
         }
         catch (MangarrException e)
@@ -362,8 +369,8 @@ public sealed class ReadingSync
     {
         lock (_lock)
         {
-            // Ce qui attend d'être envoyé doit passer avant, sinon l'ancien état de Mangarr l'effacerait.
-            if (_fullDue is null || _fullDue > _time.GetUtcNow() || _local.Count > 0)
+            // Ce qui attend d'être envoyé n'est pas recopié (voir IsOpen).
+            if (_fullDue is null || _fullDue > _time.GetUtcNow())
             {
                 return;
             }
@@ -464,7 +471,8 @@ public sealed class ReadingSync
     /// <param name="Page">Page à envoyer.</param>
     /// <param name="Read">Choix de la personne : lu ou non lu.</param>
     /// <param name="Closed">Le lecteur est fermé, sur cette page (0 si elle est inconnue).</param>
-    private sealed record LocalChange(JellyfinUser User, LocalBook Book, int? Page, bool? Read, DateTimeOffset Due, int? Closed = null);
+    /// <param name="Tries">Nombre d'envois refusés.</param>
+    private sealed record LocalChange(JellyfinUser User, LocalBook Book, int? Page, bool? Read, DateTimeOffset Due, int? Closed = null, int Tries = 0);
 
     private sealed record RemoteChange(HashSet<long> Chapters, DateTimeOffset Due);
 }

@@ -259,6 +259,33 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         Assert.False(_library.States.ContainsKey((Tom.Id, One.Id)));
     }
 
+    [Fact]
+    public async Task UnChapitreAbimeNeBloquePasLesAutres()
+    {
+        _fake.DamagedChapter = 1;
+        _fake.Reads[("tom", 2)] = (7, false);
+        _library.States[(Tom.Id, One.Id)] = new ReadState(true, 0);
+        _sync.OnMarked(Tom, One, true);
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+
+        Assert.Equal(new ReadState(false, 7), _library.States[(Tom.Id, Two.Id)]);
+        Assert.True(_library.States[(Tom.Id, One.Id)].Completed); // toujours en attente
+    }
+
+    [Fact]
+    public async Task UnEnvoiEnEchecEstReessayeDeMoinsEnMoinsSouvent()
+    {
+        _fake.DamagedChapter = 1;
+        _sync.OnMarked(Tom, One, true);
+        for (var i = 0; i < 120; i++)
+        {
+            await LaterAsync(30); // une heure
+        }
+
+        Assert.InRange(_fake.ReadCalls.Count(c => c.Contains("/mark", StringComparison.Ordinal)), 5, 12);
+    }
+
     private Task LaterAsync(int seconds)
     {
         _time.Now += TimeSpan.FromSeconds(seconds);
