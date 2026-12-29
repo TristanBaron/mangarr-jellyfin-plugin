@@ -210,7 +210,10 @@ public sealed class ReadingSync
         await FullAsync(ct).ConfigureAwait(false);
     }
 
-    private bool IsFollowed(JellyfinUser user) => Enabled && _configuration().IsAllowed(user.Id);
+    // Lire ne doit pas créer de compte. Un lien rompu reste suivi : ses lectures partiront une fois réparé.
+    private bool IsFollowed(JellyfinUser user) => Enabled && _configuration().IsAllowed(user.Id) && HasAccount(user);
+
+    private bool HasAccount(JellyfinUser user) => _store.Get(user.Id) is { State: not AccountState.Conflict };
 
     private Dictionary<long, JellyfinUser> Linked()
     {
@@ -255,6 +258,11 @@ public sealed class ReadingSync
 
     private async Task SendAsync(LocalChange change, CancellationToken ct)
     {
+        if (!HasAccount(change.User))
+        {
+            return; // compte disparu depuis : en renvoyer la lecture en créerait un autre
+        }
+
         try
         {
             if (await _index.ChapterOfAsync(change.Book, ct).ConfigureAwait(false) is not { } chapter)
@@ -391,10 +399,16 @@ public sealed class ReadingSync
             }
 
             _index.Clear();
+            var filled = linked.Values.Where(IsFresh).Select(u => u.Id).ToHashSet();
             var series = await _index.SeriesOfAsync(_library.Books(), ct).ConfigureAwait(false);
             foreach (var one in series)
             {
-                await CopyAsync(one, linked, null, ct).ConfigureAwait(false);
+                filled.ExceptWith(await CopyAsync(one, linked, null, ct).ConfigureAwait(false));
+            }
+
+            foreach (var user in filled)
+            {
+                _store.SetFilled(user);
             }
 
             _logger.LogInformation("Progression de lecture synchronisée avec Mangarr : {Series} séries, {Users} personnes", series.Count, linked.Count);
@@ -406,9 +420,17 @@ public sealed class ReadingSync
         }
     }
 
-    /// <summary>Recopie dans Jellyfin l'état des chapitres d'une série, ou de quelques-uns seulement.</summary>
-    private async Task CopyAsync(SeriesFolder series, Dictionary<long, JellyfinUser> users, HashSet<long>? only, CancellationToken ct)
+    private bool IsFresh(JellyfinUser user) => _store.Get(user.Id)?.Fresh == true;
+
+    /// <summary>
+    /// Recopie dans Jellyfin l'état des chapitres d'une série, ou de quelques-uns seulement.
+    /// Un compte tout neuf reçoit d'abord ce que la personne a lu dans Jellyfin.
+    /// </summary>
+    /// <returns>Personnes dont une partie de la lecture n'a pas pu être envoyée à leur compte tout neuf.</returns>
+    private async Task<HashSet<Guid>> CopyAsync(SeriesFolder series, Dictionary<long, JellyfinUser> users, HashSet<long>? only, CancellationToken ct)
     {
+        var unsent = new HashSet<Guid>();
+        var fresh = only is null ? users.Values.Where(IsFresh).Select(u => u.Id).ToHashSet() : [];
         foreach (var (chapter, books) in await _index.ChaptersAsync(series, ct).ConfigureAwait(false))
         {
             if (only?.Contains(chapter.Id) == false)
@@ -420,11 +442,46 @@ public sealed class ReadingSync
             {
                 var read = chapter.ReadBy?.Find(r => r.UserId == id);
                 var state = read is null ? ReadState.Unread : new ReadState(read.Completed, read.Page);
+                if (read is null && fresh.Contains(user.Id) && LocalState(user, books, chapter.File!.PageCount) is { } local)
+                {
+                    if (books.Any(b => IsOpen(user, b)) || !await FillAsync(user, chapter.Id, local, ct).ConfigureAwait(false))
+                    {
+                        unsent.Add(user.Id);
+                        continue;
+                    }
+
+                    state = local;
+                }
+
                 foreach (var book in books.Where(b => !IsOpen(user, b)))
                 {
                     _library.Save(user, book, state, read?.ReadAt?.UtcDateTime ?? (only is null ? null : _time.GetUtcNow().UtcDateTime));
                 }
             }
+        }
+
+        return unsent;
+    }
+
+    /// <summary>Ce que la personne a lu de ce chapitre dans Jellyfin, ou null. Une page hors du chapitre ne veut rien dire.</summary>
+    private ReadState? LocalState(JellyfinUser user, IReadOnlyList<LocalBook> books, int pages) => books
+        .Select(b => _library.State(user, b))
+        .Where(s => s.Completed || (s.Page > 0 && s.Page < pages))
+        .OrderByDescending(s => s.Completed).ThenByDescending(s => s.Page).FirstOrDefault();
+
+    private async Task<bool> FillAsync(JellyfinUser user, long chapter, ReadState state, CancellationToken ct)
+    {
+        try
+        {
+            await (state.Completed
+                ? _accounts.CallAsync<NoContent>(user, HttpMethod.Put, ChapterPath(chapter) + "/mark", new { read = true, scope = "chapter" }, ct)
+                : _accounts.CallAsync<NoContent>(user, HttpMethod.Put, ChapterPath(chapter) + "/progress", new { page = state.Page, completed = false }, ct)).ConfigureAwait(false);
+            return true;
+        }
+        catch (MangarrException e)
+        {
+            Postponed(e);
+            return false;
         }
     }
 

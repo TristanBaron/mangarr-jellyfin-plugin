@@ -156,7 +156,7 @@ public sealed record SeriesEdition(long Id);
 public sealed record SeriesFolder(long Id, string Path, List<SeriesEdition>? Editions = null);
 
 /// <param name="RelativePath">Chemin du fichier dans le dossier de la série.</param>
-public sealed record ChapterFile(string RelativePath);
+public sealed record ChapterFile(string RelativePath, int PageCount = 0);
 
 public sealed record ChapterReader(long UserId, bool Completed, int Page, DateTimeOffset? ReadAt);
 

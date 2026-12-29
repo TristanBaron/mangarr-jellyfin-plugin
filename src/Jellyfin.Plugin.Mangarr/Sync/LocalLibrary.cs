@@ -22,6 +22,8 @@ public interface ILocalLibrary
 
     IReadOnlyList<LocalBook> Books();
 
+    ReadState State(JellyfinUser user, LocalBook book);
+
     /// <param name="readAt">Date de lecture, ou null si elle est inconnue.</param>
     void Save(JellyfinUser user, LocalBook book, ReadState state, DateTime? readAt);
 }
@@ -56,6 +58,19 @@ public sealed class LocalLibrary : ILocalLibrary
     public IReadOnlyList<LocalBook> Books() => _books ??= _library
         .GetItemList(new InternalItemsQuery { IncludeItemTypes = [BaseItemKind.Book], Recursive = true })
         .Select(ToBook).OfType<LocalBook>().ToList();
+
+    public ReadState State(JellyfinUser user, LocalBook book)
+    {
+        if (_users.GetUserById(user.Id) is not { } target || _library.GetItemById(book.Id) is not { } item
+            || _userData.GetUserData(target, item) is not { } data)
+        {
+            return ReadState.Unread;
+        }
+
+        return data.Played ? new ReadState(true, 0)
+            : data.PlaybackPositionTicks > 0 ? new ReadState(false, (int)Math.Min(data.PlaybackPositionTicks / TicksPerPage + 1, int.MaxValue))
+            : ReadState.Unread;
+    }
 
     public void Save(JellyfinUser user, LocalBook book, ReadState state, DateTime? readAt)
     {

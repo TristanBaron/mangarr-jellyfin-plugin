@@ -36,7 +36,7 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         _client = new MangarrClient(() => _configuration, _store);
         _accounts = new AccountService(_client, _store, () => _configuration, NullLogger<AccountService>.Instance);
         _sync = new ReadingSync(_client, _accounts, _store, () => _configuration, _library, _time, NullLogger<ReadingSync>.Instance);
-        await _accounts.VerifiedAsync(Tom, default);
+        await LinkAsync(Tom);
     }
 
     public async Task DisposeAsync()
@@ -243,6 +243,66 @@ public sealed class ReadingSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LireSansCompteMangarrNeCreePasDeCompte()
+    {
+        _configuration.AllowedUserIds = [Tom.Id, Lea.Id];
+        _library.States[(Lea.Id, Two.Id)] = new ReadState(true, 0);
+        var signature = _sync.Signature();
+
+        _sync.OnPage(Lea, One, 5);
+        _sync.OnClosed(Lea, One);
+        _sync.OnMarked(Lea, Two, true);
+        await _sync.RunAsync(default);
+
+        Assert.DoesNotContain(_fake.Users, u => u.Name == "lea");
+        Assert.Equal(signature, _sync.Signature());
+        Assert.True(_library.States[(Lea.Id, Two.Id)].Completed);
+    }
+
+    [Fact]
+    public async Task UnCompteToutNeufRecoitLaLectureDeJellyfin()
+    {
+        _configuration.AllowedUserIds = [Tom.Id, Lea.Id];
+        _library.States[(Lea.Id, One.Id)] = new ReadState(false, 4);
+        _library.States[(Lea.Id, Two.Id)] = new ReadState(true, 0);
+        await _accounts.VerifiedAsync(Lea, default); // première visite de l'accueil
+
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+
+        Assert.Equal((4, false), _fake.Reads[("lea", 1)]);
+        Assert.True(_fake.Reads[("lea", 2)].Completed);
+        Assert.Equal(new ReadState(false, 4), _library.States[(Lea.Id, One.Id)]);
+        Assert.True(_library.States[(Lea.Id, Two.Id)].Completed);
+
+        // Ensuite, Mangarr fait référence comme pour les autres comptes.
+        _fake.Reads.Remove(("lea", 2));
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+        Assert.Equal(ReadState.Unread, _library.States[(Lea.Id, Two.Id)]);
+    }
+
+    [Fact]
+    public async Task UnCompteToutNeufGardeCeQuiNEstPasEncoreEnvoye()
+    {
+        _configuration.AllowedUserIds = [Tom.Id, Lea.Id];
+        _library.States[(Lea.Id, One.Id)] = new ReadState(true, 0);
+        _library.States[(Lea.Id, Two.Id)] = new ReadState(true, 0);
+        await _accounts.VerifiedAsync(Lea, default);
+        _fake.DamagedChapter = 1;
+
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+        Assert.True(_library.States[(Lea.Id, One.Id)].Completed);
+        Assert.True(_fake.Reads[("lea", 2)].Completed);
+
+        _fake.DamagedChapter = 0;
+        _sync.RequestFull();
+        await _sync.RunAsync(default);
+        Assert.True(_fake.Reads[("lea", 1)].Completed);
+    }
+
+    [Fact]
     public async Task LeCompteDeQuelquUnDAutreNEstPasRecopie()
     {
         _library.States[(Tom.Id, Two.Id)] = new ReadState(true, 0);
@@ -323,6 +383,14 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         Assert.InRange(_fake.ReadCalls.Count(c => c.Contains("/mark", StringComparison.Ordinal)), 5, 12);
     }
 
+    /// <summary>Lie un compte déjà utilisé, dont Mangarr connaît la lecture.</summary>
+    private async Task LinkAsync(JellyfinUser user)
+    {
+        await _accounts.VerifiedAsync(user, default);
+        var account = _store.Get(user.Id)!;
+        _store.Set(user.Id, new MangarrAccount(account.State, account.Username, account.MangarrUserId, account.Password));
+    }
+
     private Task LaterAsync(int seconds)
     {
         _time.Now += TimeSpan.FromSeconds(seconds);
@@ -345,6 +413,8 @@ public sealed class ReadingSyncTests : IAsyncLifetime
         public List<LocalBook> Shelf { get; set; } = [One, Two, Stranger];
 
         public IReadOnlyList<LocalBook> Books() => Shelf;
+
+        public ReadState State(JellyfinUser user, LocalBook book) => States.GetValueOrDefault((user.Id, book.Id), ReadState.Unread);
 
         public void Save(JellyfinUser user, LocalBook book, ReadState state, DateTime? readAt) => States[(user.Id, book.Id)] = state;
     }

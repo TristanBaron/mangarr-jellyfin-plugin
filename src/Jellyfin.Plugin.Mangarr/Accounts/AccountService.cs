@@ -252,7 +252,7 @@ public sealed partial class AccountService
             UsersPath,
             new { username = name, password, displayName = user.Name, groupId },
             CancellationToken.None).ConfigureAwait(false);
-        var account = new MangarrAccount(AccountState.Ready, created.Username, created.Id, password);
+        var account = new MangarrAccount(AccountState.Ready, created.Username, created.Id, password, Fresh: true);
         _store.Set(user.Id, account);
         _sessions.TryRemove(user.Id, out _);
         _logger.LogInformation("Compte Mangarr {Name} créé", created.Username);
@@ -264,7 +264,7 @@ public sealed partial class AccountService
         ct.ThrowIfCancellationRequested();
         var password = NewPassword();
         await _client.AdminAsync<NoContent>(HttpMethod.Post, $"{UsersPath}/{existing.Id}/password", new { password }, CancellationToken.None).ConfigureAwait(false);
-        _store.Set(user.Id, new MangarrAccount(AccountState.Ready, existing.Username, existing.Id, password));
+        _store.Set(user.Id, new MangarrAccount(AccountState.Ready, existing.Username, existing.Id, password, _store.Get(user.Id)?.Fresh == true));
         _sessions.TryRemove(user.Id, out _);
         _logger.LogInformation("Compte Mangarr {Name} lié", existing.Username);
     }

@@ -14,7 +14,8 @@ public enum AccountState
     Broken
 }
 
-public sealed record MangarrAccount(AccountState State, string Username, long MangarrUserId = 0, string? Password = null);
+/// <param name="Fresh">Compte créé par le plugin, qui n'a pas encore reçu ce que la personne a lu dans Jellyfin.</param>
+public sealed record MangarrAccount(AccountState State, string Username, long MangarrUserId = 0, string? Password = null, bool Fresh = false);
 
 /// <summary>Clé API et comptes techniques, dans un fichier lisible par le seul compte système de Jellyfin.</summary>
 public sealed class AccountStore
@@ -82,6 +83,11 @@ public sealed class AccountStore
 
         return d with { Accounts = accounts };
     });
+
+    /// <summary>Le compte a reçu la lecture de Jellyfin : Mangarr fait maintenant référence.</summary>
+    public void SetFilled(Guid userId) => Change(d => d.Accounts.TryGetValue(userId, out var account)
+        ? d with { Accounts = new Dictionary<Guid, MangarrAccount>(d.Accounts) { [userId] = account with { Fresh = false } } }
+        : d);
 
     private void Change(Func<Data, Data> change)
     {
